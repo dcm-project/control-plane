@@ -14,7 +14,10 @@ servicetypes/
 ├── vm/
 │   ├── spec.yaml           # VM OpenAPI specification
 │   ├── spec.gen.cfg        # oapi-codegen config for VM types
-│   └── types.gen.go        # Generated VM types
+│   ├── types.gen.go        # Generated VM envelope type
+│   └── udlm/
+│       ├── machine-vm-fields.openapi.json # Generated UDLM OpenAPI projection
+│       └── types.go        # Go map type for VM fields
 ├── container/
 │   ├── spec.yaml           # Container OpenAPI specification
 │   ├── spec.gen.cfg        # oapi-codegen config for Container types
@@ -56,8 +59,7 @@ Each service type folder is self-contained with:
 
 - **`servicetypes/vm`**: Virtual Machine specification types
   - `VMSpec`
-  - `Vcpu`, `Memory`, `Storage`, `Disk`
-  - `GuestOS`, `Access`
+  - `udlm.MachineVMFields` (map-based representation of UDLM fields)
 
 - **`servicetypes/container`**: Container specification types
   - `ContainerSpec`
@@ -88,50 +90,44 @@ Each service type folder is self-contained with:
 
 ## Usage
 
-Import the types you need:
+The DCM `vm` request keeps its envelope separate from the UDLM VM fields:
 
-```go
-import (
-    "github.com/dcm-project/control-plane/api/catalog/v1alpha1/servicetypes"
-    "github.com/dcm-project/control-plane/api/catalog/v1alpha1/servicetypes/vm"
-)
-
-// Create a VM specification
-vmSpec := vm.VMSpec{
-    // ServiceType constants are in the servicetypes package
-    ServiceType: servicetypes.Vm,
-    
-    Metadata: servicetypes.ServiceMetadata{
-        Name: "my-vm",
-        Labels: &map[string]string{
-            "environment": "production",
-        },
-    },
-    
-    Vcpu: vm.Vcpu{Count: 4},
-    Memory: vm.Memory{Size: "16GB"},
-    Storage: vm.Storage{
-        Disks: []vm.Disk{
-            {Name: "boot", Capacity: "100GB"},
-        },
-    },
-    GuestOS: vm.GuestOS{Type: "rhel-9"},
+```json
+{
+  "service_type": "vm",
+  "metadata": { "name": "my-vm" },
+  "resource_type": "Machine.VM",
+  "type_ref": "https://udlm.dev/registry/udlm/1.0/Machine.VM/2.6.0",
+  "fields": {
+    "cpu": { "count": 4 },
+    "memory": { "size": "16GB" },
+    "guest_os": { "type": "linux-server-9", "version": "9.4" },
+    "disks": [
+      { "name": "root", "role": "boot", "size": "100Gi" }
+    ]
+  }
 }
 ```
+
+The `fields` property references the local OpenAPI projection at
+`vm/udlm/machine-vm-fields.openapi.json`. The projection is generated from the
+pinned UDLM schema bundle. DCM validates requests against that pinned JSON
+Schema at runtime. DCM v1 allows at most one inline SSH public key and does not
+support `credential_ref`.
 
 **Important**: The `ServiceType` enum constants (`Vm`, `Container`, `Database`, `Cluster`, `Storage`, `Network`, `ThreeTierAppDemo`)
 are defined in the `servicetypes` package.
 
 ## Regenerating Types
 
-After modifying any OpenAPI specification files (`spec.yaml` in any service 
-type folder or `common.yaml`), regenerate all Go types with a single command:
+After modifying an OpenAPI specification (`spec.yaml` in a service type folder
+or `common.yaml`), regenerate the ServiceType Go types with:
 
 ```bash
-make generate-service-types
+make generate-catalog-service-types
 ```
 
-This command will:
+This command regenerates the UDLM OpenAPI projection and the ServiceType Go types. It also:
 1. Generate common types from `common.yaml`
 2. Generate VM types from `vm/spec.yaml` with proper imports to common types
 3. Generate Container types from `container/spec.yaml` with proper imports
@@ -141,13 +137,19 @@ This command will:
 7. Generate Network types from `network/spec.yaml` with proper imports
 8. Generate Three-Tier App Demo types from `three_tier_app_demo/spec.yaml` with proper imports
 
+Check that the generated UDLM projection still matches its pinned source with:
+
+```bash
+make check-udlm-vm-openapi
+```
+
 The command runs sequentially and provides progress feedback for each step.
 
 ### Modifying Service Type Specifications
 
 To modify a service type:
 1. Edit the `spec.yaml` file in the corresponding folder (e.g., `vm/spec.yaml`)
-2. Run `make generate-service-types`
+2. Run `make generate-catalog-service-types`
 3. The Go types in `types.gen.go` will automatically be regenerated
 
 ## Import Mapping

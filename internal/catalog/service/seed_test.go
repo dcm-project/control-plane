@@ -135,7 +135,7 @@ var _ = Describe("Seed", func() {
 						Expect(st.Spec).To(HaveKey(key))
 					}
 				},
-				Entry("vm", "vm", []string{"vcpu", "memory", "storage", "guest_os", "access", "ip"}),
+				Entry("vm", "vm", []string{"service_type", "metadata", "resource_type", "type_ref", "fields"}),
 				Entry("container", "container", []string{"image", "resources", "process", "network", "endpoints"}),
 				Entry("database", "database", []string{"engine", "version", "resources", "connection_string"}),
 				Entry("cluster", "cluster", []string{"version", "api_endpoint", "console_url", "kubeconfig"}),

@@ -1,0 +1,625 @@
+{
+  "openapi": "3.0.4",
+  "info": {
+    "title": "UDLM Machine.VM fields",
+    "version": "2.6.0",
+    "description": "Generated OpenAPI projection; runtime validation uses the pinned UDLM JSON Schema.",
+    "x-udlm-resource-type": "Machine.VM",
+    "x-udlm-type-ref": "https://udlm.dev/registry/udlm/1.0/Machine.VM/2.6.0",
+    "x-udlm-source-commit": "b873489e5fca41c9fced2bda72853935165a1d15",
+    "x-udlm-schema-sha256": {
+      "machine.vm.json": "982bcdf77e4658dea2a3ffab29dfb9827a56633be51b53a2286e2055e2742302",
+      "common-elements.schema.json": "9a3f9dbdde06fddf79d9966cf0b29c4179126b02ef89dff1deaa97ebe31dbb60",
+      "data-reference.schema.json": "078cadc871de9839f070a953f1031a549865ad2d0f8b3d38eacc6e0c33c7f638"
+    },
+    "x-dcm-v1-overrides": {
+      "authorized_keys": "At most one inline public key is accepted; credential_ref is not supported."
+    }
+  },
+  "paths": {},
+  "components": {
+    "schemas": {
+      "MachineVMFields": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "instance_size": {
+            "type": "string",
+            "description": "Provider-neutral size class (small | medium | large, ordered and comparable; common-elements §2.2). Sizes the machine in place of explicit cpu and memory; the provider maps the class to concrete resources at realization. A machine may be declared by size class alone."
+          },
+          "cpu": {
+            "type": "object",
+            "required": [
+              "count"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Total virtual CPUs. The provider naturalizes this to its native cpu model (a KubeVirt domain cpu, a hypervisor platform's sockets*cores, a public cloud's vCPUs) at realization (DCM ADR-023)."
+              },
+              "sockets": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Optional topology hint: sockets. Provider-support-dependent; ignored where not applicable."
+              },
+              "cores_per_socket": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Optional topology hint: cores per socket. Provider-support-dependent."
+              }
+            },
+            "description": "As on Machine, with the sub-fields required at this tier."
+          },
+          "memory": {
+            "type": "object",
+            "required": [
+              "size"
+            ],
+            "properties": {
+              "size": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/CommonElementsQuantity_c8b4e0c0"
+                  }
+                ],
+                "description": "Memory allocation, e.g. 16GB or 16Gi (class-aligned quantity pattern — Machine Base Class `memory.size`)."
+              },
+              "hugepages": {
+                "type": "object",
+                "description": "Optional huge-page backing (provider-support-dependent; validated against provider capability).",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "page_size": {
+                    "type": "string",
+                    "description": "e.g. 2Mi, 1Gi."
+                  }
+                }
+              }
+            },
+            "description": "As on Machine, with the sub-fields required at this tier."
+          },
+          "storage": {
+            "type": "object",
+            "description": "Numeric storage requirements the realizing storage must meet — IOPS, throughput, replication, encryption. The performance class is the governed `storage_tier` element, not a value here.",
+            "properties": {
+              "min_iops": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "min_throughput_mbps": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "min_replication": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "encryption": {
+                "type": "boolean"
+              }
+            }
+          },
+          "storage_tier": {
+            "type": "string",
+            "description": "The requested storage performance class — a governed `storage_tier` term (standard | performance | archive), each denoting a requirements floor. Name-selectable but requirements-authoritative (ADR-036): a tier name resolves to its floor, explicit `storage` requirements win where both are given, and any provider class that clears the floor qualifies. The provider records the native class it chose as a realized output. Profile decides whether a bare term or a data_reference is required. Governed vocabulary `storage_tier` (ADR-038 §2); name-selectable but requirements-authoritative (ADR-036). Profile decides bare-vs-reference."
+          },
+          "disks": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The machine's disks as portable intent, in order; each entry's `name` is the join key a realized Volume binds to through its `disk_entry`.",
+            "items": {
+              "$ref": "#/components/schemas/CommonElementsDisk_aa45a77b"
+            }
+          },
+          "boot_order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ordered boot devices: a `disks[].name`, or the device class `network` or `cdrom`."
+          },
+          "mounts": {
+            "type": "array",
+            "description": "What the guest mounts: a FileShare export (optionally a directory inside it) or a local Volume, a mount path, read-only.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "mount_path"
+              ],
+              "oneOf": [
+                {
+                  "title": "share",
+                  "required": [
+                    "source_ref",
+                    "share"
+                  ],
+                  "not": {
+                    "required": [
+                      "volume_ref"
+                    ]
+                  }
+                },
+                {
+                  "title": "volume",
+                  "required": [
+                    "volume_ref"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "source_ref"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "share"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "subpath"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ],
+              "properties": {
+                "source_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CommonElementsReference_7d1dbf46"
+                    }
+                  ],
+                  "description": "Reference to the FileShare serving the export. A share entry only."
+                },
+                "volume_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CommonElementsReference_7d1dbf46"
+                    }
+                  ],
+                  "description": "Reference to a Volume on this machine to mount at `mount_path`. A volume entry only: it takes no `share` or `subpath`. The Volume states what it is: `volume_mode` (filesystem or block) and `data_source` (starts empty, or is filled from a snapshot or another volume). Whether a provider may prepare it before mounting, and how existing data is protected, is policy the provider carries out."
+                },
+                "share": {
+                  "type": "string",
+                  "description": "The export to mount, a `shares[].name` on that FileShare."
+                },
+                "subpath": {
+                  "type": "string",
+                  "pattern": "^(?!/)(?!(.*/)?\\.\\.(/|$)).+$",
+                  "description": "The directory inside the export to mount, relative to the export root: `alice` mounts `<export>/alice`. No leading `/` and no `..` segment, so a mount never reaches outside its export. Absent means the export root. A share entry only. Kubernetes `volumeMounts[].subPath`."
+                },
+                "mount_path": {
+                  "type": "string",
+                  "description": "Absolute path in the guest where the share or volume is mounted."
+                },
+                "read_only": {
+                  "type": "boolean",
+                  "description": "Mount read-only even where the export allows writes."
+                }
+              }
+            }
+          },
+          "buckets": {
+            "type": "array",
+            "description": "Buckets the machine's workloads use: a Bucket, the credential to reach it, read-only.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "source_ref",
+                "credential_ref"
+              ],
+              "properties": {
+                "source_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CommonElementsReference_7d1dbf46"
+                    }
+                  ],
+                  "description": "Reference to the Bucket."
+                },
+                "credential_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CommonElementsReference_7d1dbf46"
+                    }
+                  ],
+                  "description": "Reference to the CredentialRef the machine reaches the bucket with; never the secret itself."
+                },
+                "read_only": {
+                  "type": "boolean",
+                  "description": "The access is read-only."
+                }
+              }
+            }
+          },
+          "authorized_keys": {
+            "type": "array",
+            "description": "At most one SSH key by value is accepted in DCM v1. The login is optional; credential_ref is not supported.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "login": {
+                  "type": "string",
+                  "description": "The local account on the machine the key logs in to. Absent means the image's default account; the realized record then states the login the provider used."
+                },
+                "public_key": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9@.-]+ [A-Za-z0-9+/]+=*( .*)?$",
+                  "description": "The SSH public key, one OpenSSH authorized_keys line: key type, base64 key, optional comment. A public key is not a secret."
+                }
+              },
+              "required": [
+                "public_key"
+              ]
+            },
+            "maxItems": 1
+          },
+          "guest_os": {
+            "description": "The requested operating system, as on Machine; redeclared here so the VM tier may tighten it.",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "description": "Inline OS identifier (e.g. linux-server-9). portability_breaking: a value with no os_image vocabulary entry — a review finding."
+                  },
+                  "version": {
+                    "type": "string",
+                    "description": "Inline OS version (e.g. 9.4)."
+                  },
+                  "delivery": {
+                    "type": "string",
+                    "enum": [
+                      "package",
+                      "image"
+                    ],
+                    "description": "How the operating system reaches the machine: `package` (installed and updated package by package) or `image` (booted from an image that is replaced whole, as bootc and rpm-ostree do). An update tool reads this to know whether to run a package manager or to stage a new image."
+                  },
+                  "image_ref": {
+                    "type": "string",
+                    "description": "The image the machine booted, when delivery is `image`: transport, reference and digest (`oci-archive:/var/tmp/host-4a02746.ociarchive@sha256:…`, `registry:quay.example/host:44@sha256:…`). Observed, so a rebuild or rollback is checked against what actually runs."
+                  }
+                }
+              },
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/DataReferenceDataReference_89a7362d"
+                  },
+                  {
+                    "required": [
+                      "reference_data_type"
+                    ],
+                    "properties": {
+                      "reference_data_type": {
+                        "enum": [
+                          "os_image"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "run_state": {
+            "type": "object",
+            "properties": {
+              "desired_state": {
+                "type": "string",
+                "enum": [
+                  "running",
+                  "stopped",
+                  "suspended"
+                ],
+                "description": "Target run state."
+              }
+            },
+            "description": "The run state the consumer wants the provider to drive the machine to (`running`, `stopped`, `suspended`); the provider translates it to its native spec. Observed counterpart: `outputs.observed_run_state`."
+          },
+          "firmware": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Guest firmware: `type` is `legacy` or `uefi` (the Redfish Boot.BootSourceOverrideMode spelling Machine.BareMetalHost shares), plus UEFI Secure Boot and a virtual TPM. Modern guests need uefi + secure_boot + vtpm.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "legacy",
+                  "uefi"
+                ],
+                "description": "Firmware interface presented to the guest (Redfish spelling; `legacy` is BIOS)."
+              },
+              "secure_boot": {
+                "type": "boolean",
+                "description": "UEFI Secure Boot. Only valid with type: uefi (policy-validated)."
+              },
+              "vtpm": {
+                "type": "boolean",
+                "description": "Virtual TPM 2.0 device presented to the guest."
+              }
+            }
+          },
+          "networks": {
+            "type": "array",
+            "description": "Network attachment intent, one entry per interface. An entry may select a network by `network_ref`, or state what it needs (`zone`, `requires`) and let placement choose. Neither is required: unstated, policy decides. Explicit requirements are authoritative over a name, so naming a network that does not meet them is a conflict, not an override. The VM references networks; it never defines segments.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Local NIC name, e.g. eth0."
+                },
+                "network_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CommonElementsReference_7d1dbf46"
+                    }
+                  ],
+                  "description": "The VirtualNetwork this interface attaches to — common-elements Reference (handle string or {uuid, handle} object); resolvable, policy-walkable, never an opaque string."
+                },
+                "vlan": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CommonElementsReference_7d1dbf46"
+                    }
+                  ],
+                  "description": "REQUIREMENT — WHICH LOGICAL NETWORK, as a reference to a `VLAN`. The VLAN is the identity of a logical network (maintainer ruling 2026-08-10): a segment id under an encapsulation, which is what an operator means by \"put it on that network\". Stated when the attachment must land on a specific logical network — because it has to reach something already there, or an existing application lives on it. Absent means policy decides. REALIZATION VARIES; THE AXIS DOES NOT. `VLAN.encapsulation` already carries vlan / vxlan / geneve / flat, so the class is a SEGMENT of which 802.1Q is one form. A public cloud exposes no VLAN — there the segment is a VPC subnet, adopted by reference on VLAN rather than given a parallel class: the VPC is the VirtualNetwork and the subnet is the addressed segment within it. A consumer states the segment; which encapsulation realizes it is the provider's. Resolved against the `segment` relationship a VirtualNetwork already declares, so placement narrows to networks on that segment rather than requiring the consumer to know which provider network carries it."
+                },
+                "subnet": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CommonElementsReference_7d1dbf46"
+                    }
+                  ],
+                  "description": "REQUIREMENT — WHICH IP NETWORK, as a reference to a `Subnet`. Layer 3, and INDEPENDENTLY SELECTABLE from `vlan` (layer 2): a subnet usually sits on a segment, but one segment may carry several subnets and a cloud may expose no segment at all, so the mapping is not concrete (maintainer ruling 2026-08-10). \"Put me on 198.51.100.0/24\" and \"put me on VLAN 3020\" are different requests; a consumer may state either, both, or neither."
+                },
+                "zone": {
+                  "description": "REQUIREMENT — the network CATEGORY this attachment needs (DMZ, management, internal), as a governed taxonomy term. Independent of `vlan` and `tier`: which logical network, what kind of network, and how good it is are three different questions, and a consumer may state any, all, or none of them. FOR PLACEMENT ONLY. Requiring the management zone does not grant access to it, and nothing critical may hang off the category directly — anything required because of a zone is enforced by a policy reading it (maintainer ruling 2026-08-10). A zero-trust posture derives no trust from network location (NIST SP 800-207).",
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/DataReferenceDataReference_89a7362d"
+                    },
+                    {
+                      "required": [
+                        "reference_data_type"
+                      ],
+                      "properties": {
+                        "reference_data_type": {
+                          "enum": [
+                            "network_zone"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "tier": {
+                  "description": "REQUIREMENT — the governed `network_tier` (performance) this attachment needs. Independent of `vlan`: which logical network and how good it is are different questions, and a consumer may state either, both, or neither. Each term denotes a floor, so any network meeting it qualifies — name-selectable but requirements-authoritative (ADR-036).",
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/DataReferenceDataReference_89a7362d"
+                    },
+                    {
+                      "required": [
+                        "reference_data_type"
+                      ],
+                      "properties": {
+                        "reference_data_type": {
+                          "enum": [
+                            "network_tier"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "mac": {
+                  "type": "string",
+                  "description": "Optional requested MAC address."
+                },
+                "ip_address_ref": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CommonElementsReference_7d1dbf46"
+                    }
+                  ],
+                  "description": "A pre-allocated IPAddress to bind to this interface (optional — omitted means the address service allocates at realization). Common-elements Reference shape."
+                }
+              }
+            }
+          },
+          "placement": {
+            "type": "object",
+            "description": "Placement intent as a selection of an existing Location, plus affinity relative to other resources. Policy governs which locations a consumer may select; the VM references one, it never defines locations.",
+            "properties": {
+              "location_ref": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/CommonElementsReference_7d1dbf46"
+                  }
+                ],
+                "description": "Reference to an existing Location the VM is placed in — chosen from the eligible set (platform-layer + provider-advertised, policy-filtered). Also carried as a references->Location relationship."
+              },
+              "zone": {
+                "type": "string",
+                "description": "Availability/sovereignty zone constraint, selected from the zones the provider advertises for the chosen location; resolved against that location."
+              },
+              "affinity": {
+                "type": "array",
+                "description": "Co-location / separation intent relative to OTHER named resources (not nodes). Each target is resolved at reserve, so a pre-known UUID is not required.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "target",
+                    "rule"
+                  ],
+                  "properties": {
+                    "target": {
+                      "type": "string",
+                      "format": "udlm-filter-url",
+                      "description": "The resources to co-locate with or avoid, as a URF filter (identifier-scheme §9) — a handle such as `cexample/vms/web-01`, or a selector such as `estate?labels.tier==web`. Resolved at reserve (DCM ADR-025/AEP-124), so you do not need a UUID in advance."
+                    },
+                    "rule": {
+                      "enum": [
+                        "affinity",
+                        "anti_affinity"
+                      ]
+                    },
+                    "selector": {
+                      "type": "object",
+                      "description": "Alternative to a handle: match target(s) by labels (key/value).",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "UDLM Machine.VM spec fields. Generated from the pinned schema bundle with the documented DCM v1 authorized_keys limits.",
+        "oneOf": [
+          {
+            "required": [
+              "instance_size"
+            ]
+          },
+          {
+            "required": [
+              "cpu",
+              "memory"
+            ]
+          }
+        ],
+        "example": {
+          "cpu": {
+            "count": 4,
+            "sockets": 2,
+            "cores_per_socket": 2
+          },
+          "memory": {
+            "size": "16GB"
+          },
+          "guest_os": {
+            "type": "linux-server-9",
+            "version": "9.4"
+          },
+          "disks": [
+            {
+              "name": "root",
+              "size": "100Gi",
+              "role": "boot"
+            },
+            {
+              "name": "data",
+              "size": "500Gi"
+            }
+          ],
+          "storage": {
+            "min_iops": 5000,
+            "min_replication": 2,
+            "encryption": true
+          },
+          "storage_tier": "performance",
+          "placement": {
+            "location_ref": "cexample/locations/dc-west-rack-3",
+            "zone": "zone-a",
+            "affinity": [
+              {
+                "target": "estate?labels.tier==web",
+                "rule": "anti_affinity"
+              }
+            ]
+          },
+          "networks": [
+            {
+              "name": "eth0",
+              "network_ref": "app-net",
+              "mac": "00:11:22:33:44:55",
+              "ip_address_ref": "vm-mgmt-ip"
+            }
+          ],
+          "run_state": {
+            "desired_state": "running"
+          },
+          "firmware": {
+            "type": "uefi",
+            "secure_boot": true,
+            "vtpm": true
+          }
+        }
+      },
+      "CommonElementsQuantity_c8b4e0c0": {
+        "title": "Quantity",
+        "type": "string",
+        "pattern": "^[0-9]+(\\.[0-9]+)?([kKMGTPE]i?)?B?$",
+        "description": "A size: a number with an optional decimal part and an optional unit. The unit is SI (k, M, G, T, P, E: powers of 1000) or binary (Ki, Mi, Gi, Ti, Pi, Ei: powers of 1024), with or without a trailing B (16Gi, 1TB, 84.2G, 500GiB). No unit means bytes. The Kubernetes resource.Quantity spellings plus the B-suffixed forms Redfish and storage tooling report. One home for every size in the model (#638)."
+      },
+      "CommonElementsDisk_aa45a77b": {
+        "title": "Disk",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "size"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+            "description": "Stable disk identity, unique within the machine or node. Lowercase DNS-label shape."
+          },
+          "size": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CommonElementsQuantity_c8b4e0c0"
+              }
+            ],
+            "description": "Requested disk size, quantity form (100Gi, 500GB)."
+          },
+          "storage_tier": {
+            "type": "string",
+            "description": "Optional storage performance class for this disk, a governed `storage_tier` term; absent, the carrier's `storage_tier` applies."
+          },
+          "role": {
+            "type": "string",
+            "x-extensible-enum": [
+              "boot",
+              "data",
+              "log"
+            ],
+            "description": "What the disk is for. `boot` marks the disk that carries the OS; a machine declares at most one. Boot order is the machine's `boot_order`, never a property of a disk."
+          }
+        },
+        "description": "One disk of a machine or of every node in a pool, as portable intent: a stable name, a size, an optional tier and a role. The name is the join key a realized Volume binds to (`disk_entry`). One shape wherever disks are declared (row 117)."
+      },
+      "CommonElementsReference_7d1dbf46": {
+        "type": "string",
+        "format": "udlm-ref-url",
+        "description": "A typed cross-entity pointer to another RESOURCE, a URF reference (identifier-scheme §9): `[//authority/]path[@pin]`, resolving to exactly one target (cardinality-1; several matches refuse `ambiguous`). Authored by handle (`estate/jobs/nightly-backup`, AEP-124), resolved to the uuid form (`uuid/<v4>@sha256:…`) at reserve; both ends are one grammar. Each URL axis carries one fact: path = handle-or-uuid, `@` = version-or-digest (ADR-051's pin grammar), `//` = authority, and a type constraint rides as a query term (`?resource_type==Machine.VM`). Distinct from a data_reference (DCM ADR-012), which points at reference-data.",
+        "example": "cexample/jobs/nightly-backup"
+      },
+      "DataReferenceDataReference_89a7362d": {
+        "type": "string",
+        "format": "udlm-ref-url",
+        "description": "A pointer at IMMUTABLE reference-data (DCM ADR-012), a URF reference (identifier-scheme §9): `uuid/<v4>[@version][?reference_data_type==<kind>]`. The uuid path is AUTHORITATIVE; a change is a NEW record linked by `supersedes`, never an edit. Pin = version; query term = expected kind, which the resolved layer must match. The authority axis (`//state.mn/uuid/<v4>`) is ADR-038 §10's routing root, *who* resolves it; `residency` is what you resolve *to* (filterable as `?residency==state.mn`). No advisory name travels (DRV-001: derive, don't store). Distinct from a resource Reference (common-elements §2.5).",
+        "example": "uuid/b7a3f0c1-1010-4d20-8a40-0f1e2d3c4b50@1.0.0?reference_data_type==network_zone"
+      }
+    }
+  }
+}

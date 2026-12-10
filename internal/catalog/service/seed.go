@@ -7,8 +7,8 @@ import (
 	"github.com/dcm-project/control-plane/api/catalog/v1alpha1/servicetypes/database"
 	"github.com/dcm-project/control-plane/api/catalog/v1alpha1/servicetypes/network"
 	"github.com/dcm-project/control-plane/api/catalog/v1alpha1/servicetypes/three_tier_app_demo"
-	"github.com/dcm-project/control-plane/api/catalog/v1alpha1/servicetypes/vm"
 	"github.com/dcm-project/control-plane/internal/catalog/store/model"
+	"github.com/dcm-project/control-plane/internal/udlm/machinevm"
 )
 
 // Seed ensures required service types and default catalog items exist.
@@ -39,12 +39,11 @@ func defaultServiceTypes() []model.ServiceType {
 			ApiVersion:  "v1alpha1",
 			ServiceType: "vm",
 			Spec: map[string]any{
-				"vcpu":     vm.Vcpu{},
-				"memory":   vm.Memory{},
-				"storage":  vm.Storage{},
-				"guest_os": vm.GuestOS{},
-				"access":   vm.Access{},
-				"ip":       []vm.VmEndpoint{},
+				"service_type":  machinevm.ServiceTypeName,
+				"metadata":      map[string]any{},
+				"resource_type": machinevm.ResourceType,
+				"type_ref":      machinevm.TypeRef,
+				"fields":        map[string]any{},
 			},
 			Path: "service-types/vm",
 		},

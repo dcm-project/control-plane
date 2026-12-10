@@ -8,6 +8,7 @@ import (
 	"github.com/dcm-project/control-plane/api/catalog/v1alpha1"
 	"github.com/dcm-project/control-plane/internal/catalog/store"
 	"github.com/dcm-project/control-plane/internal/catalog/store/model"
+	"github.com/dcm-project/control-plane/internal/udlm/machinevm"
 )
 
 // validateCatalogItemSpec checks a catalog item spec on create and update.
@@ -42,6 +43,12 @@ func validateCatalogResources(ctx context.Context, store store.Store, resources 
 		}
 		if _, err := store.ServiceType().GetByServiceType(ctx, r.ServiceType); err != nil {
 			return ErrServiceTypeNotFound
+		}
+		for _, field := range r.Fields {
+			if machinevm.IsReservedFieldPath(field.Path) &&
+				(r.ServiceType == machinevm.ServiceTypeName || !machinevm.IsVMEnvelopeField(field.Path)) {
+				return fmt.Errorf("%w: DCM owns envelope field %q", ErrCatalogItemSpecConflict, field.Path)
+			}
 		}
 		if err := validateFieldDependsOnCycles(r.Fields); err != nil {
 			return fmt.Errorf("resource %s: %w", r.Name, err)
