@@ -48,7 +48,7 @@ var _ = Describe("CatalogItem API", func() {
 			body := v1alpha1.CatalogItem{
 				ApiVersion:  stringPtr("v1alpha1"),
 				DisplayName: stringPtr("Second"),
-				Spec:        testutil.PtrCatalogSpec("vm", []v1alpha1.FieldConfiguration{defaultField()}),
+				Spec:        testutil.PtrCatalogSpec("vm", defaultVMFields("vm-"+id)),
 			}
 			resp, err := apiClient.CreateCatalogItemWithResponse(context.Background(), params, body)
 			Expect(err).NotTo(HaveOccurred())
@@ -113,7 +113,10 @@ var _ = Describe("CatalogItem API", func() {
 
 		It("filters by service_type", func() {
 			id := "ci-filter-" + uuid.NewString()[:8]
-			createTestCatalogItem(id, "Filtered", "database", nil)
+			createTestCatalogItem(id, "Filtered", "database", []v1alpha1.FieldConfiguration{{
+				Path:    "spec.engine",
+				Default: "postgres",
+			}})
 
 			st := "database"
 			resp, err := apiClient.ListCatalogItemsWithResponse(context.Background(), &v1alpha1.ListCatalogItemsParams{

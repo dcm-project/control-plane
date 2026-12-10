@@ -330,23 +330,48 @@ func boolPtr(b bool) *bool {
 	return &b
 }
 
-func defaultField() v1alpha1.FieldConfiguration {
-	return v1alpha1.FieldConfiguration{
-		Path:        "vcpu.count",
-		DisplayName: stringPtr("vCPU Count"),
-		Editable:    boolPtr(true),
-		Default:     float64(2),
-		ValidationSchema: &map[string]any{
-			"type":    "number",
-			"minimum": float64(1),
-			"maximum": float64(16),
+func defaultVMFields(metadataName string) []v1alpha1.FieldConfiguration {
+	return []v1alpha1.FieldConfiguration{
+		{
+			Path:        "spec.metadata.name",
+			DisplayName: stringPtr("VM Name"),
+			Editable:    boolPtr(false),
+			Default:     metadataName,
+		},
+		{
+			Path:        "spec.fields.cpu.count",
+			DisplayName: stringPtr("vCPU Count"),
+			Editable:    boolPtr(true),
+			Default:     float64(2),
+			ValidationSchema: &map[string]any{
+				"type":    "number",
+				"minimum": float64(1),
+				"maximum": float64(16),
+			},
+		},
+		{
+			Path:     "spec.fields.memory.size",
+			Editable: boolPtr(false),
+			Default:  "4Gi",
+		},
+		{
+			Path:     "spec.fields.guest_os.type",
+			Editable: boolPtr(false),
+			Default:  "rhel-9",
+		},
+		{
+			Path:     "spec.fields.disks",
+			Editable: boolPtr(false),
+			Default: []any{
+				map[string]any{"name": "boot", "size": "10Gi"},
+			},
 		},
 	}
 }
 
 func createTestCatalogItem(id, displayName, serviceType string, fields []v1alpha1.FieldConfiguration) *v1alpha1.CatalogItem {
-	if len(fields) == 0 {
-		fields = []v1alpha1.FieldConfiguration{defaultField()}
+	if len(fields) == 0 && serviceType == "vm" {
+		fields = defaultVMFields("vm-" + id)
 	}
 	params := &v1alpha1.CreateCatalogItemParams{Id: &id}
 	body := v1alpha1.CatalogItem{

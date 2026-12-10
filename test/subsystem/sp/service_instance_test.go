@@ -56,7 +56,20 @@ var _ = Describe("Service Instance API", func() {
 
 		It("returns 400 because the direct endpoint never supplies an agent name", func() {
 			createResp, err := rmApiClient.CreateInstanceWithResponse(ctx, nil, resource_manager.ServiceTypeInstance{
-				Spec: map[string]interface{}{"cpu": 1, "service_type": "vm"},
+				Spec: map[string]interface{}{
+					"service_type":  "vm",
+					"metadata":      map[string]interface{}{"name": "direct-vm"},
+					"resource_type": "Machine.VM",
+					"type_ref":      "https://udlm.dev/registry/udlm/1.0/Machine.VM/2.6.0",
+					"fields": map[string]interface{}{
+						"cpu":      map[string]interface{}{"count": 2},
+						"memory":   map[string]interface{}{"size": "4Gi"},
+						"guest_os": map[string]interface{}{"type": "rhel-9"},
+						"disks": []interface{}{
+							map[string]interface{}{"name": "boot", "size": "10Gi"},
+						},
+					},
+				},
 			})
 
 			Expect(err).NotTo(HaveOccurred())
