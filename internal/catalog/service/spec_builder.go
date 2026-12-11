@@ -9,6 +9,7 @@ import (
 	"github.com/dcm-project/control-plane/api/catalog/v1alpha1"
 	"github.com/dcm-project/control-plane/internal/catalog/store"
 	"github.com/dcm-project/control-plane/internal/catalog/store/model"
+	"github.com/dcm-project/control-plane/internal/udlm/machinevm"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -163,6 +164,11 @@ func (b *specBuilder) buildResourceSpecFromFields(
 			if err := validateDependsOn(specMap, field.DependsOn, uv.Path, uv.Value); err != nil {
 				return nil, err
 			}
+		}
+	}
+	if serviceTypeName == machinevm.ServiceTypeName {
+		if err := machinevm.ValidateDCMSpec(specMap); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrUserValueValidationFailed, err)
 		}
 	}
 

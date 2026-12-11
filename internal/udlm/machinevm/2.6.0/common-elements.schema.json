@@ -1,0 +1,739 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://udlm.dev/registry/udlm/1.0/common-elements.schema.json",
+  "title": "UDLM Common Elements — canonical shared $defs",
+  "description": "Machine-referenceable canonical shapes for concepts reused across resource types (the $defs source for `common-elements.md` §2). A type references a shared shape via `$ref: common-elements.schema.json#/$defs/<Name>` rather than reinventing it — this is what makes the single-source rule enforceable for value shapes (SPEC-DESIGN §33). Prose definitions + the normalization plan live in `registry/common-elements.md`; this file is the normative machine mirror.",
+  "$defs": {
+    "Quantity": {
+      "$comment": "common-elements.md §2.1",
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?(m|[KMGTPE]i?B?)?$",
+      "description": "A magnitude + explicit unit as one string (Kubernetes resource.Quantity form): decimal SI (K/M/G/T/P/E), binary (Ki/Mi/Gi/Ti/Pi/Ei), optional trailing B (MB/GiB), or milli (m). Never a bare number whose unit is implied by the field name. Use for memory, storage, bandwidth, power (\"650W\" — unit carried by the field), etc. Examples: \"32GB\", \"1.5Gi\", \"500m\", \"200GB\", \"100PB\"."
+    },
+    "ComputeResources": {
+      "$comment": "common-elements.md §2.2 — the compute-sizing keystone",
+      "type": "object",
+      "description": "Canonical compute sizing. Reused by anything that sizes compute (VM, cluster node pool, database instance). `vcpu`/`cores`/`memory_gib` are non-canonical synonyms — normalize to cpu.count + memory.size.",
+      "properties": {
+        "instance_size": {
+          "type": "string",
+          "description": "Provider-neutral, ordinally-comparable size class (e.g. small|medium|large|xlarge) — a portable \"roughly this big\", in place of or alongside explicit cpu/memory. UDLM owns the comparable vocabulary; the provider maps it to concrete cores/RAM at naturalization (DCM ADR-023)."
+        },
+        "cpu": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "vCPU / logical core count."
+            }
+          },
+          "additionalProperties": false
+        },
+        "memory": {
+          "type": "object",
+          "properties": {
+            "size": {
+              "$ref": "#/$defs/Quantity"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "StorageCapacity": {
+      "$comment": "common-elements.md §2.3",
+      "type": "object",
+      "description": "A sized storage allocation. `size` is a Quantity; `storage_class` names the provider tier.",
+      "properties": {
+        "size": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "storage_class": {
+          "type": "string",
+          "description": "Provider storage class/tier, e.g. ceph-rbd."
+        }
+      },
+      "additionalProperties": false
+    },
+    "StorageUsage": {
+      "$comment": "common-elements.md §2.3 (usage detail — for pools/datasets/clusters that report utilization)",
+      "type": "object",
+      "description": "Capacity + utilization, all Quantity. Used where a storage type reports allocated/free/usable (pool/dataset/cluster) rather than just a requested size.",
+      "properties": {
+        "size": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "used": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "allocated": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "free": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "usable": {
+          "$ref": "#/$defs/Quantity"
+        }
+      },
+      "additionalProperties": false
+    },
+    "cidr": {
+      "$comment": "common-elements.md §2.4",
+      "type": "string",
+      "pattern": "^(([0-9]{1,3}\\.){3}[0-9]{1,3}/(3[0-2]|[12]?[0-9])|[0-9a-fA-F:]+/(12[0-8]|1[01][0-9]|[0-9]{1,2}))$",
+      "description": "A CIDR block — IPv4 (\"192.0.2.0/24\") or IPv6 (\"2001:db8::/32\"). Structural octet+prefix-length validation, replacing the weak per-type `^[0-9./]+$`."
+    },
+    "ip_family": {
+      "$comment": "common-elements.md §2.4 (canonicalizes network.ip-address's `family`)",
+      "type": "string",
+      "enum": [
+        "ipv4",
+        "ipv6"
+      ],
+      "description": "The one address family of a thing that has exactly one: an address, a pool, a subnet, a DHCP scope. Canonical name is `ip_family` (not `family`). A thing that may carry both uses `ip_families` (#644)."
+    },
+    "ip_families": {
+      "$comment": "common-elements.md §2.4",
+      "type": "string",
+      "enum": [
+        "ipv4",
+        "ipv6",
+        "dual"
+      ],
+      "description": "The address families of a thing that may carry both, such as a gateway that routes IPv4 and IPv6: `ipv4`, `ipv6`, or `dual` for both (#644)."
+    },
+    "identity": {
+      "$comment": "common-elements.md §5a (SPEC-DESIGN-REQUIREMENTS §27)",
+      "title": "Identity",
+      "type": "object",
+      "properties": {
+        "manufacturer": {
+          "type": "string",
+          "description": "Who made it (Redfish Manufacturer)."
+        },
+        "model": {
+          "type": "string",
+          "description": "Type identity, the part number or model name: equal across identical units (Redfish Model)."
+        },
+        "serial_number": {
+          "type": "string",
+          "description": "Hardware serial, globally unique: it follows the part across a move to another parent (Redfish SerialNumber)."
+        },
+        "asset_tag": {
+          "type": "string",
+          "description": "Org-assigned asset tag (Redfish AssetTag)."
+        },
+        "location": {
+          "type": "string",
+          "description": "Position within the parent, unique there and stable across reboots: a slot, bay or socket (Redfish PhysicalLocation). The primary discriminator."
+        },
+        "role": {
+          "type": "string",
+          "description": "Semantic use that tells same-model units apart by purpose, such as boot, data or ceph-osd."
+        }
+      },
+      "description": "What binds an entity's uuid to one physical or named instance (common-elements §5a). Discriminator precedence: `location`, then `serial_number`, then `role`. Open: a class declares its own extra discriminators beside it, such as `wwn` for a drive or `mac_address` for an interface (#644)."
+    },
+    "ip_address": {
+      "$comment": "common-elements.md §2.4",
+      "type": "string",
+      "pattern": "^(([0-9]{1,3}\\.){3}[0-9]{1,3}|[0-9a-fA-F:]+:[0-9a-fA-F:]*)$",
+      "description": "A single IP address — IPv4 or IPv6 (typically an outputs value)."
+    },
+    "Reference": {
+      "$comment": "common-elements.md §2.5 (docs/spec/contracts/identifier-scheme.md); resolution model in DCM ADR-025",
+      "type": "string",
+      "format": "udlm-ref-url",
+      "description": "A typed cross-entity pointer to another RESOURCE, a URF reference (identifier-scheme §9): `[//authority/]path[@pin]`, resolving to exactly one target (cardinality-1; several matches refuse `ambiguous`). Authored by handle (`estate/jobs/nightly-backup`, AEP-124), resolved to the uuid form (`uuid/<v4>@sha256:…`) at reserve; both ends are one grammar. Each URL axis carries one fact: path = handle-or-uuid, `@` = version-or-digest (ADR-051's pin grammar), `//` = authority, and a type constraint rides as a query term (`?resource_type==Machine.VM`). Distinct from a data_reference (DCM ADR-012), which points at reference-data.",
+      "examples": [
+        "cexample/jobs/nightly-backup",
+        "cexample/hosts/host-01@1.2.0",
+        "//peer.example/cexample/providers/directory",
+        "uuid/4c1f8e2a-9b3d-4a67-8c2e-d51f097b3a44@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      ]
+    },
+    "LogRecordCriterion": {
+      "$comment": "identifier-scheme.md §9.7 (a criterion over something that is not a record, URF-013); used by LogShipper and LogStore",
+      "type": "string",
+      "format": "udlm-filter-expr",
+      "description": "A filter over log records, a URF expression alone (identifier-scheme §9.2 and §9.7): comparators, globs and connectives; no path, no virtual field. Selectors are the OpenTelemetry Logs Data Model fields: `severity_number` (1-24; 9 = info, 13 = warn, 17 = error), `severity_text`, `body`, `event_name`, `resource.<key>` (the provider always stamps `resource.host.name` and `resource.udlm.handle`) and `attributes.<key>`. Syslog fields arrive as attributes under OpenTelemetry's RFC 5424 mapping (`attributes.syslog.facility`, `attributes.syslog.msgid`), so one criterion covers syslog and OTLP. Patterns go after `=match=` (URF-012). Example: `severity_number=ge=13;resource.host.name==db-*;body=match='.*(timeout|refused).*'`.",
+      "examples": [
+        "severity_number=ge=13;resource.host.name==db-*",
+        "attributes.syslog.facility=in=(auth,authpriv)"
+      ]
+    },
+    "Condition": {
+      "$comment": "common-elements.md §2.6 (adopts the OSAC/Kubernetes condition envelope)",
+      "type": "object",
+      "description": "A status condition. `status[].conditions[]` is the canonical realized/discovered signal across all types.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Condition type, e.g. Ready."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "True",
+            "False",
+            "Unknown"
+          ],
+          "x-standard": "Kubernetes:meta/v1 Condition.status"
+        },
+        "last_transition_time": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "Timestamp": {
+      "$comment": "common-elements.md §2.7",
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 / ISO 8601 UTC timestamp. Standard realized fields: create_time, update_time, last_transition_time."
+    },
+    "policy_domain": {
+      "title": "Precedence scope",
+      "description": "The precedence scope a policy, layer or constraint is scoped to: system, platform, tenant, resource_type, entity, widest to narrowest. The specific domain wins for a value. A higher domain can lock a value with `override: immutable`, and then nothing below it changes that value (#723). Declared once here; three schemas used to carry copies.",
+      "type": "string",
+      "enum": [
+        "system",
+        "platform",
+        "tenant",
+        "resource_type",
+        "entity"
+      ]
+    },
+    "edge_type": {
+      "title": "Relationship edge type",
+      "description": "The four edges of the model's graph: `depends_on` needs it to work, `contained_by` is part of it, `binds_to` borrows it across a boundary, `references` merely points at it. Nature is DERIVED from this plus `strength`, never stored (ADR-027 addendum). Declared once here; `kind`/`dependency_type`/`relationship_type` are rejected vocabulary (tests/check_model_vocabulary.py). Its home is registry/edge-types.yaml, which also carries each edge's DERIVED inverse; this enum is a projection of that file's `edge_type` column, and the single-source gate proves the two agree (VOC-002).",
+      "type": "string",
+      "enum": [
+        "depends_on",
+        "contained_by",
+        "binds_to",
+        "references"
+      ],
+      "x-generated-from": "registry/edge-types.yaml#/edge_types/*/edge_type"
+    },
+    "family": {
+      "title": "Entity family",
+      "description": "The four families every entity belongs to: Resource (a thing that is realized), Process (something that runs), Knowledge (curated, never provisioned), Access (who may do what). The authored class surface and the generated flat-spec meta-schema each carried a copy, which is one vocabulary with two homes and no gate between them. Capitalized deliberately — the family is a proper noun in the prose tier (`docs/spec/foundations/`), and the two copies this replaces both used that casing.",
+      "type": "string",
+      "enum": [
+        "Resource",
+        "Process",
+        "Knowledge",
+        "Access"
+      ],
+      "x-value-form": "name"
+    },
+    "artifact_kind": {
+      "title": "Registry artifact kind",
+      "description": "What kind of registry artifact a revision names. Shared by the regeneration manifest and the finding-routing record, the two halves of one loop (what was regenerated, and what a finding was routed to). A term added to one and not the other silently breaks the join between them.",
+      "type": "string",
+      "enum": [
+        "base_class",
+        "type_class",
+        "provider_class",
+        "shared_data_element",
+        "capability",
+        "provider_definition",
+        "generated_type_spec"
+      ]
+    },
+    "curation_state": {
+      "title": "Curation state",
+      "description": "The vocabulary-intake ladder (ADR-039). A term enters as `proposed`, is examined `under_review`, and becomes `canonical` when the curation ladder promotes it; `deprecated` marks one on the way out that still resolves. How strictly an estate binds an unpromoted term is a PROFILE floor (ADR-007), not a field here — homelab may mint on write, sovereign refuses anything but canonical. Declared once here; Knowledge.TaxonomyTerm and Knowledge.Capability still carry literal copies pending the SharedDataElement that lets them narrow (#520).",
+      "type": "string",
+      "enum": [
+        "proposed",
+        "under_review",
+        "canonical",
+        "deprecated"
+      ]
+    },
+    "contributor_type": {
+      "title": "Contributor type",
+      "description": "Who authored a governed record — the federated-contribution model's actor classes (federated-contribution-model §3). Shared by every record a contributor can author; declared once because a class present on one record kind and missing from another would mean the same review rules could not be applied uniformly.",
+      "type": "string",
+      "enum": [
+        "platform_admin",
+        "tenant_admin",
+        "consumer",
+        "provider",
+        "system"
+      ]
+    },
+    "contribution_review": {
+      "title": "Review required for a contribution",
+      "description": "How much review a governed record's change needs before it lands. `none` is for a consumer's own request layer — a direct declaration nobody else reviews; every other class flows through the GitOps PR model, and `dual_approval` is the two-person floor a profile can require (federated-contribution-model §3). Declared once: a review level available on one governed record kind and absent from another is a hole in the contribution model, not a difference.",
+      "type": "string",
+      "enum": [
+        "auto",
+        "per_profile",
+        "none",
+        "dual_approval"
+      ]
+    },
+    "constraint_clause": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "One clause of a constraint envelope: discrete `values`, or a `min`/`max` range (optionally with `step`), or both. An optional `when` scopes it to other selections (a grouped matrix). No `when` means always applies; the envelope is the UNION of applying clauses. ONE GRAMMAR, TWO TIERS: a Class element's `supports` (what a provider can satisfy) and a layer's `limits` (what descendants may set); one routine answers containment for both. DATA, NOT LOGIC: `when` is equality only, so child-inside-parent stays decidable.",
+      "properties": {
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Discrete supported values. Use where the offer is a fixed set rather than a continuum (fixed memory sizes, named shapes, specific image versions). Each entry MUST satisfy the element's own `schema` — `supports` narrows the offer, it never widens what is valid."
+        },
+        "min": {
+          "description": "Inclusive lower bound. Same type as the element's schema — a Quantity element takes a Quantity string (`8Gi`), a numeric element a number."
+        },
+        "max": {
+          "description": "Inclusive upper bound, same typing as `min`."
+        },
+        "step": {
+          "description": "OPTIONAL granularity within [min, max] — e.g. memory offered in 8Gi increments. A selection between steps is not supported."
+        },
+        "when": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ],
+            "description": "The required value of that element — a SCALAR. Equality is the whole grammar, and the type restriction is what enforces it: an object value would smuggle in an operator (`{$gt: x}`, `{in: [...]}`), and the moment a clause can express an operator, `is the child inside the parent?` stops being decidable. A prose statement that a field is equality-only is not a constraint; this is."
+          },
+          "description": "OPTIONAL — scopes this clause to other selections. Keys are element names at or above this scope; values are the selections that must hold (including governed-vocabulary terms). Equality only, deliberately: a general expression language here would make containment undecidable, which is the whole reason the matrix is data rather than schema logic."
+        },
+        "reason": {
+          "type": "string",
+          "description": "OPTIONAL — why the offer is bounded here (a hardware limit, a licensing tier, a policy floor). Carried for the human reading the menu; never evaluated."
+        }
+      },
+      "title": "Constraint clause"
+    },
+    "capability_disposition": {
+      "title": "Capability disposition",
+      "description": "A platform admin's decision about one declared provider capability. `pending` is where every capability starts: unusable, not an error state. No decision means no grant, so an unreviewed capability behaves like a refused one: default-deny as a data shape (ADR-PROV-003). Shared by the registration verdict (the current disposition) and the audit record's `capability_admit` event (the act that set it), so 'was this admission authorized' is answered by matching permit against record, never by translating vocabularies.",
+      "type": "string",
+      "enum": [
+        "pending",
+        "approved",
+        "provisional",
+        "denied"
+      ]
+    },
+    "TimeSync": {
+      "title": "Time synchronization claim",
+      "description": "Clock accuracy a node or provider can HOLD (ADR-005 Decision 2): UTC-traceable bound plus mechanism class. A CLAIM, MATCHED AT PLACEMENT (the `sovereignty_declaration` shape): accreditation honors it, placement admits where it clears the bound; unattested, usable only where a profile permits. UDLM DEFINES THE SHAPE, NO VALUE: a profile adopts a tolerance by reference (FINRA CAT, MiFID II RTS 25, a national regime) or an implementation declares what it can hold. A measurable bound, not a grade, is portable (ADR-036).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_divergence",
+        "mechanism",
+        "utc_traceable"
+      ],
+      "properties": {
+        "max_divergence": {
+          "type": "string",
+          "pattern": "^P(?!$)(\\d+Y)?(\\d+M)?(\\d+D)?(T(?!$)(\\d+H)?(\\d+M)?(\\d+(\\.\\d+)?S)?)?$",
+          "description": "The bound this party can hold from UTC, as an ISO 8601 duration, the repo's one time-quantity form (`PT1H`, `P30D`). Fractional seconds carry the small end: `PT0.05S` is 50 ms, `PT0.0001S` is 100 µs. NOT a `Quantity`: that is the Kubernetes byte/SI form (`32GB`, `500m`) with no time unit, so `50ms` would be unrepresentable and `50m` would silently mean fifty milli-somethings. NOT a bare number: these bounds span six orders of magnitude, and the unit is what matters.",
+          "examples": [
+            "PT0.05S",
+            "PT1S",
+            "PT0.0001S"
+          ]
+        },
+        "mechanism": {
+          "type": "string",
+          "enum": [
+            "ntp",
+            "ptp",
+            "gnss",
+            "atomic",
+            "none"
+          ],
+          "description": "The mechanism CLASS achieving the bound. A class, not a product: what matters for placement is whether the approach can hold the bound, and naming a product would make the claim unportable. `none` is honest and permitted — a node with no synchronization says so, and then clears no bound tighter than its drift."
+        },
+        "utc_traceable": {
+          "type": "boolean",
+          "description": "Whether the source chains to UTC (NIST / BIPM or a national standard). Required in every profile — a bound against an untraceable reference is a bound against nothing, since two parties could both hold 1 ms of different clocks."
+        },
+        "attested_by": {
+          "type": "string",
+          "description": "OPTIONAL — the accreditation or attestation backing this claim. Absent means SELF-ASSERTED, which is a real and usable posture rather than an error: a profile decides whether a self-asserted claim is honored, exactly as it does for a sovereignty claim."
+        },
+        "measured_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$",
+          "description": "OPTIONAL — when the divergence was last measured. A time claim decays: a bound measured a year ago says little about now, and this is what lets a consumer judge that (the `expected_observation` question applied to a claim rather than a resource)."
+        }
+      }
+    },
+    "volatile_output": {
+      "title": "Volatile output marker",
+      "description": "Declares that this output's VALUE changes between two realizations of the same intent: a timestamp, a generated identifier, a port. Real and typed, just not comparable. DECLARED, NOT INFERRED (ADR-046): promotion is gated on a typed-output diff, which an undeclared volatile output keeps perpetually dirty. BY THE PARTY WHO KNOWS: excluding it at diff time instead is the ad-hoc exclusion ADR-046 rules against. IT NARROWS NOTHING: still typed, published, consumable; only its value is not evidence of compatibility.",
+      "type": "boolean",
+      "default": false
+    },
+    "provenance_source_kind": {
+      "title": "Provenance source kind",
+      "description": "Which writer set a value (data-model-core §6/§7). `layer` = layer assembly wrote it. `policy` = a policy set, enriched or locked it. `actor` = an authenticated identity wrote it. `provider` = the realizing provider reported it. `discovery` = a discovery cycle observed it. `rehydration` = a rehydration pipeline restored it. `override` = an authorized override set it. Declared once, shared by the record's provenance block and the seal's `udlm_provenance` facet, so a verifier can join the two.",
+      "type": "string",
+      "enum": [
+        "layer",
+        "policy",
+        "actor",
+        "provider",
+        "discovery",
+        "rehydration",
+        "override"
+      ]
+    },
+    "four_state": {
+      "enum": [
+        "Intent",
+        "Requested",
+        "Realized",
+        "Discovered"
+      ],
+      "description": "The four states of an entity — the kinds a per-state record can be (state-record.schema.json `state`, ruling 071) and the stages a type's lifecycle may declare (resource-type-spec.schema.json `lifecycle.states`). One home (VOC-001). `lifecycle_state` on the merged read model adds Decommissioned and is data-model-core §3's five-value enum.",
+      "x-value-form": "name"
+    },
+    "policy_decision": {
+      "enum": [
+        "allow",
+        "deny",
+        "pass",
+        "fail"
+      ],
+      "description": "What a policy evaluation decided (policy-contract §8, the validation output shape). One home (VOC-001): policy.schema.json's validation output and the requested record's `policies[]` both reference it. A transformation policy's effect is what it changed, recorded per field in provenance; its decision here is allow or pass."
+    },
+    "lifecycle_state": {
+      "enum": [
+        "Intent",
+        "Requested",
+        "Realized",
+        "Discovered",
+        "Decommissioned"
+      ],
+      "description": "The five-value lifecycle state of an entity (data-model-core §3): the four states plus the tombstone. One home (VOC-001); the entity view's `lifecycle_state` and a composite's per-constituent state reference it.",
+      "x-value-form": "name"
+    },
+    "data_role": {
+      "enum": [
+        "execution",
+        "assembly",
+        "governance",
+        "audit",
+        "cost"
+      ],
+      "x-extensible-enum": true,
+      "description": "What a datum is for (data-roles.md), separate from how sensitive it is. execution = needed to build the resource; assembly = control-plane assembly record; governance = policy decisions; audit = audit-only; cost = cost attribution. No role is dispatched by default (DSP-001)."
+    },
+    "device_class": {
+      "title": "Device class",
+      "type": "string",
+      "enum": [
+        "physical",
+        "virtual",
+        "passthrough",
+        "partition",
+        "aggregate",
+        "bridge"
+      ],
+      "description": "HOW A HARDWARE THING IS REALIZED (common-elements.md §7). `physical` = the real device. `virtual` = presented to a guest by a hypervisor. `passthrough` = a whole physical device given to a guest. `partition` = a slice of a physical parent (SR-IOV VF, vGPU/MIG, a VLAN sub-interface); set parent_device and partition_mechanism. `aggregate` = a bond over members. `bridge` = a bridge over lower layers. One home for the vocabulary (ADR-082): each hardware Base declares the subset it can be."
+    },
+    "device_class_unit": {
+      "title": "Device class (single device)",
+      "type": "string",
+      "enum": [
+        "physical",
+        "virtual",
+        "passthrough",
+        "partition"
+      ],
+      "description": "The device_class values a single device can take — a socket, a drive, a GPU or a controller is never an aggregate or a bridge. Subset of device_class; the same vocabulary."
+    },
+    "network_zone_ref": {
+      "title": "Network zone (reference)",
+      "allOf": [
+        {
+          "$ref": "data-reference.schema.json#/$defs/data_reference"
+        },
+        {
+          "required": [
+            "reference_data_type"
+          ],
+          "properties": {
+            "reference_data_type": {
+              "const": "network_zone"
+            }
+          }
+        }
+      ],
+      "description": "WHAT KIND OF NETWORK THIS IS — a governed taxonomy term (registry/taxonomies/network-zone.yaml): a classification for placement, never an authorization or a boundary; anything required because of a zone is enforced by policy reading it. One home (ADR-082). Declared by the Bases placement selects a network by — VLAN, Subnet, VirtualNetwork — and by no other: an address, pool, scope or service carries its network's zone through the edge it already declares (row 110)."
+    },
+    "network_tier_ref": {
+      "title": "Network tier (reference)",
+      "allOf": [
+        {
+          "$ref": "data-reference.schema.json#/$defs/data_reference"
+        },
+        {
+          "required": [
+            "reference_data_type"
+          ],
+          "properties": {
+            "reference_data_type": {
+              "const": "network_tier"
+            }
+          }
+        }
+      ],
+      "description": "HOW GOOD THIS NETWORK IS — a governed `network_tier` term, each denoting a floor (bandwidth, latency) any provider that clears it satisfies; name-selectable but requirements-authoritative (ADR-036). The provider reports it (the party that knows is the party that says). One home (ADR-082). Declared by VLAN, Subnet and VirtualNetwork, the networks placement selects; everything else reaches its network's tier through its edge (row 110)."
+    },
+    "partition_mechanism": {
+      "title": "Partition mechanism",
+      "type": "string",
+      "enum": [
+        "sr_iov",
+        "mediated",
+        "mig",
+        "vlan",
+        "macvlan",
+        "ipvlan",
+        "cpu_pinning",
+        "cpu_set",
+        "namespace",
+        "lun",
+        "other"
+      ],
+      "x-extensible-enum": true,
+      "description": "How a partition is carved from its physical parent (common-elements.md §7): SR-IOV VF, a mediated device (vGPU/mdev), an NVIDIA MIG slice, a VLAN/macvlan/ipvlan sub-interface, a pinned CPU set, an NVMe namespace or a LUN. One home (PVD-001); each hardware Base $refs it."
+    },
+    "isa": {
+      "title": "Instruction-set architecture",
+      "type": "string",
+      "enum": [
+        "x86_64",
+        "aarch64",
+        "armv7l",
+        "armv6l",
+        "ppc64le",
+        "s390x",
+        "riscv64"
+      ],
+      "x-extensible-enum": true,
+      "description": "The ISA a processor or host runs, in the uname spelling the estate reports (Redfish ProcessorArchitecture is coarser). One home (PVD-001)."
+    },
+    "oci_architecture": {
+      "title": "OCI platform architecture",
+      "type": "string",
+      "enum": [
+        "amd64",
+        "arm64",
+        "arm",
+        "ppc64le",
+        "s390x",
+        "riscv64",
+        "386"
+      ],
+      "x-extensible-enum": true,
+      "description": "OCI image-spec platform.architecture (GOARCH spelling) — adopted codelist."
+    },
+    "oci_os": {
+      "title": "OCI platform OS",
+      "type": "string",
+      "enum": [
+        "linux",
+        "windows",
+        "darwin",
+        "freebsd"
+      ],
+      "x-extensible-enum": true,
+      "description": "OCI image-spec platform.os (GOOS spelling) — adopted codelist."
+    },
+    "media_type": {
+      "title": "Storage media",
+      "type": "string",
+      "enum": [
+        "hdd",
+        "ssd",
+        "nvme",
+        "optical",
+        "tape",
+        "other"
+      ],
+      "description": "Redfish Drive MediaType, lower-cased. One home (PVD-001)."
+    },
+    "storage_transport": {
+      "title": "Storage transport",
+      "type": "string",
+      "enum": [
+        "sata",
+        "sas",
+        "nvme",
+        "usb",
+        "fc",
+        "iscsi",
+        "virtio",
+        "other"
+      ],
+      "x-extensible-enum": true,
+      "description": "Redfish Drive Protocol (the bus/transport), lower-cased. One home (PVD-001)."
+    },
+    "cvss_severity": {
+      "title": "CVSS qualitative severity",
+      "type": "string",
+      "enum": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "description": "CVSS v3/v4 qualitative severity rating — adopted codelist."
+    },
+    "assurance_level": {
+      "title": "Authenticator assurance level",
+      "type": "string",
+      "enum": [
+        "aal1",
+        "aal2",
+        "aal3"
+      ],
+      "description": "NIST SP 800-63B AAL — adopted codelist."
+    },
+    "purl_type": {
+      "title": "Package URL type",
+      "type": "string",
+      "enum": [
+        "rpm",
+        "deb",
+        "apk",
+        "maven",
+        "npm",
+        "pypi",
+        "golang",
+        "cargo",
+        "gem",
+        "nuget",
+        "oci",
+        "docker",
+        "generic",
+        "other"
+      ],
+      "x-extensible-enum": true,
+      "description": "purl-spec package type — adopted codelist."
+    },
+    "gpu_architecture": {
+      "title": "GPU architecture",
+      "type": "string",
+      "enum": [
+        "rdna2",
+        "rdna3",
+        "rdna4",
+        "cdna2",
+        "cdna3",
+        "ampere",
+        "ada",
+        "hopper",
+        "blackwell",
+        "xe",
+        "other"
+      ],
+      "x-extensible-enum": true,
+      "description": "GPU generation as vendors name it, lower-cased; extensible because a new generation arrives before this list does."
+    },
+    "quantity": {
+      "title": "Quantity",
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)?([kKMGTPE]i?)?B?$",
+      "description": "A size: a number with an optional decimal part and an optional unit. The unit is SI (k, M, G, T, P, E: powers of 1000) or binary (Ki, Mi, Gi, Ti, Pi, Ei: powers of 1024), with or without a trailing B (16Gi, 1TB, 84.2G, 500GiB). No unit means bytes. The Kubernetes resource.Quantity spellings plus the B-suffixed forms Redfish and storage tooling report. One home for every size in the model (#638)."
+    },
+    "cpu_quantity": {
+      "title": "CPU quantity",
+      "anyOf": [
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^([0-9]+m|[0-9]+(\\.[0-9]+)?)$"
+        }
+      ],
+      "description": "A CPU amount in cores: a number (0.5, 2) or a Kubernetes quantity string (500m for half a core, \"2\"). One home for every CPU request (#638)."
+    },
+    "disk": {
+      "$comment": "common-elements.md §2.6; born on Machine.disks (row 112), shared with KubernetesNodePool.node_disks (row 117)",
+      "title": "Disk",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "size"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+          "description": "Stable disk identity, unique within the machine or node. Lowercase DNS-label shape."
+        },
+        "size": {
+          "$ref": "#/$defs/quantity",
+          "description": "Requested disk size, quantity form (100Gi, 500GB)."
+        },
+        "storage_tier": {
+          "type": "string",
+          "description": "Optional storage performance class for this disk, a governed `storage_tier` term; absent, the carrier's `storage_tier` applies."
+        },
+        "role": {
+          "type": "string",
+          "x-extensible-enum": [
+            "boot",
+            "data",
+            "log"
+          ],
+          "description": "What the disk is for. `boot` marks the disk that carries the OS; a machine declares at most one. Boot order is the machine's `boot_order`, never a property of a disk."
+        }
+      },
+      "description": "One disk of a machine or of every node in a pool, as portable intent: a stable name, a size, an optional tier and a role. The name is the join key a realized Volume binds to (`disk_entry`). One shape wherever disks are declared (row 117)."
+    },
+    "uuid_v4": {
+      "title": "UUID v4",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "An RFC 9562 version 4 UUID: the identity of an entity, a definition, a tenant, an actor, a provider or a request (identifier-scheme §2.1). Minted once and frozen for the thing's life (ADR-051). Every field that names one of these uses it (#639)."
+    },
+    "uuid_v7": {
+      "title": "UUID v7",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "An RFC 9562 version 7 UUID: the identity of a time-ordered artifact, such as a state record, an audit-chain leaf, an audit record, a commit-log entry or an event, so its stream sorts by identity (identifier-scheme §2.1). Every field that names one of these uses it (#639)."
+    },
+    "handle": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9-]{0,61}[a-z0-9]/)*[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$",
+      "description": "ADVISORY human-readable identity (docs/spec/contracts/identifier-scheme.md §3). The uuid is the authoritative identity; the handle aids review and drift detection (a resolved-uuid whose current handle disagrees with a reference's recorded handle is drift, not failure). Never resolve by handle alone. Declared once here; every record schema uses it (WIR-003)."
+    }
+  }
+}

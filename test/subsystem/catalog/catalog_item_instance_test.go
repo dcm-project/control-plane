@@ -23,27 +23,7 @@ var _ = Describe("CatalogItemInstance API", func() {
 		stubPMDeleteResource()
 
 		catalogItemID = "ci-inst-" + uuid.NewString()[:8]
-		editableTrue := true
-		editableFalse := false
-		createTestCatalogItem(catalogItemID, "Instance Test Item", "vm", []v1alpha1.FieldConfiguration{
-			{
-				Path:        "vcpu.count",
-				DisplayName: stringPtr("vCPU Count"),
-				Editable:    &editableTrue,
-				Default:     float64(2),
-				ValidationSchema: &map[string]any{
-					"type":    "number",
-					"minimum": float64(1),
-					"maximum": float64(16),
-				},
-			},
-			{
-				Path:        "memory.size_gb",
-				DisplayName: stringPtr("Memory GB"),
-				Editable:    &editableFalse,
-				Default:     float64(4),
-			},
-		})
+		createTestCatalogItem(catalogItemID, "Instance Test Item", "vm", defaultVMFields("vm-"+catalogItemID))
 	})
 
 	Describe("Create", func() {
@@ -56,7 +36,7 @@ var _ = Describe("CatalogItemInstance API", func() {
 				Spec: v1alpha1.CatalogItemInstanceSpec{
 					CatalogItemId: catalogItemID,
 					UserValues: []v1alpha1.UserValue{
-						{Resource: testutil.DefaultResourceName, Path: "vcpu.count", Value: float64(4)},
+						{Resource: testutil.DefaultResourceName, Path: "spec.fields.cpu.count", Value: float64(4)},
 					},
 				},
 			}
@@ -140,7 +120,7 @@ var _ = Describe("CatalogItemInstance API", func() {
 				Spec: v1alpha1.CatalogItemInstanceSpec{
 					CatalogItemId: catalogItemID,
 					UserValues: []v1alpha1.UserValue{
-						{Resource: testutil.DefaultResourceName, Path: "memory.size_gb", Value: float64(8)},
+						{Resource: testutil.DefaultResourceName, Path: "spec.fields.memory.size", Value: "8Gi"},
 					},
 				},
 			}
@@ -160,7 +140,7 @@ var _ = Describe("CatalogItemInstance API", func() {
 				Spec: v1alpha1.CatalogItemInstanceSpec{
 					CatalogItemId: catalogItemID,
 					UserValues: []v1alpha1.UserValue{
-						{Resource: testutil.DefaultResourceName, Path: "vcpu.count", Value: float64(99)}, // exceeds maximum of 16
+						{Resource: testutil.DefaultResourceName, Path: "spec.fields.cpu.count", Value: float64(99)}, // exceeds maximum of 16
 					},
 				},
 			}

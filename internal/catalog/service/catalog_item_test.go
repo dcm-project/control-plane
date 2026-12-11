@@ -103,7 +103,7 @@ var _ = Describe("CatalogItem Service", func() {
 					ApiVersion:  "v1alpha1",
 					DisplayName: displayName,
 					Spec: testutil.CatalogSpec("vm", []v1alpha1.FieldConfiguration{
-						{Path: "spec.vcpu.count", Default: 2},
+						{Path: "spec.fields.cpu.count", Default: 2},
 					}),
 				}
 
@@ -142,7 +142,7 @@ var _ = Describe("CatalogItem Service", func() {
 					ApiVersion:  "v1alpha1",
 					DisplayName: "First",
 					Spec: testutil.CatalogSpec("vm", []v1alpha1.FieldConfiguration{
-						{Path: "spec.vcpu", Default: 2},
+						{Path: "spec.fields.cpu", Default: 2},
 					}),
 				}
 				_, err := svc.CatalogItem().Create(ctx, req1)
@@ -168,7 +168,7 @@ var _ = Describe("CatalogItem Service", func() {
 					ApiVersion:  "v1alpha1",
 					DisplayName: "Nonexistent Service Type",
 					Spec: testutil.CatalogSpec("nonexistent", []v1alpha1.FieldConfiguration{
-						{Path: "spec.vcpu", Default: 2},
+						{Path: "spec.fields.cpu", Default: 2},
 					}),
 				}
 				result, err := svc.CatalogItem().Create(ctx, req)
@@ -184,7 +184,7 @@ var _ = Describe("CatalogItem Service", func() {
 				_, err := svc.CatalogItem().Create(ctx, &service.CreateCatalogItemRequest{
 					ApiVersion:  "v1alpha1",
 					DisplayName: "Item 1",
-					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.vcpu", Default: 2}}),
+					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.fields.cpu", Default: 2}}),
 				})
 				Expect(err).ToNot(HaveOccurred())
 				_, err = svc.CatalogItem().Create(ctx, &service.CreateCatalogItemRequest{
@@ -205,7 +205,7 @@ var _ = Describe("CatalogItem Service", func() {
 				_, err := svc.CatalogItem().Create(ctx, &service.CreateCatalogItemRequest{
 					ApiVersion:  "v1alpha1",
 					DisplayName: "VM Item",
-					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.vcpu", Default: 2}}),
+					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.fields.cpu", Default: 2}}),
 				})
 				Expect(err).ToNot(HaveOccurred())
 				_, err = svc.CatalogItem().Create(ctx, &service.CreateCatalogItemRequest{
@@ -229,7 +229,7 @@ var _ = Describe("CatalogItem Service", func() {
 					_, err := svc.CatalogItem().Create(ctx, &service.CreateCatalogItemRequest{
 						ApiVersion:  "v1alpha1",
 						DisplayName: fmt.Sprintf("Item %d", i),
-						Spec:        testutil.CatalogSpec("vm", []v1alpha1.FieldConfiguration{{Path: "spec.vcpu", Default: 2}}),
+						Spec:        testutil.CatalogSpec("vm", []v1alpha1.FieldConfiguration{{Path: "spec.fields.cpu", Default: 2}}),
 					})
 					Expect(err).ToNot(HaveOccurred())
 				}
@@ -269,7 +269,7 @@ var _ = Describe("CatalogItem Service", func() {
 				created, err := svc.CatalogItem().Create(ctx, &service.CreateCatalogItemRequest{
 					ApiVersion:  "v1alpha1",
 					DisplayName: "Test Item",
-					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.vcpu", Default: 2}}),
+					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.fields.cpu", Default: 2}}),
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(created.Uid).ToNot(BeNil())
@@ -299,7 +299,7 @@ var _ = Describe("CatalogItem Service", func() {
 					ID:          &id,
 					ApiVersion:  "v1alpha1",
 					DisplayName: "Old Name",
-					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.vcpu", Default: 2}}),
+					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.fields.cpu", Default: 2}}),
 				})
 				Expect(err).ToNot(HaveOccurred())
 
@@ -322,12 +322,12 @@ var _ = Describe("CatalogItem Service", func() {
 					ID:          &id,
 					ApiVersion:  "v1alpha1",
 					DisplayName: "Name",
-					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.vcpu", Default: 2}}),
+					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.fields.cpu", Default: 2}}),
 				})
 				Expect(err).ToNot(HaveOccurred())
 
 				newSpec := testutil.PtrCatalogSpec("vm", []v1alpha1.FieldConfiguration{
-					{Path: "spec.vcpu", Default: 4},
+					{Path: "spec.fields.cpu", Default: 4},
 					{Path: "spec.memory", Default: "8GB"},
 				})
 				req := &service.UpdateCatalogItemRequest{
@@ -348,7 +348,7 @@ var _ = Describe("CatalogItem Service", func() {
 					ID:          &id,
 					ApiVersion:  "v1alpha1",
 					DisplayName: "Name",
-					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.vcpu", Default: 2}}),
+					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.fields.cpu", Default: 2}}),
 				})
 				Expect(err).ToNot(HaveOccurred())
 
@@ -387,7 +387,7 @@ var _ = Describe("CatalogItem Service", func() {
 				DisplayName: "Cyclic DependsOn",
 				Spec: testutil.CatalogSpec("vm", []v1alpha1.FieldConfiguration{
 					{
-						Path:     "spec.vcpu.count",
+						Path:     "spec.fields.cpu.count",
 						Default:  float64(2),
 						Editable: &editable,
 						DependsOn: &v1alpha1.FieldConfigurationDependsOn{
@@ -402,7 +402,7 @@ var _ = Describe("CatalogItem Service", func() {
 						Default:  float64(4),
 						Editable: &editable,
 						DependsOn: &v1alpha1.FieldConfigurationDependsOn{
-							Path: "spec.vcpu.count",
+							Path: "spec.fields.cpu.count",
 							AllowedValues: map[string][]any{
 								"2": {float64(4), float64(8)},
 							},
@@ -424,7 +424,7 @@ var _ = Describe("CatalogItem Service", func() {
 				DisplayName: "Three-Field Cycle",
 				Spec: testutil.CatalogSpec("vm", []v1alpha1.FieldConfiguration{
 					{
-						Path:     "spec.vcpu.count",
+						Path:     "spec.fields.cpu.count",
 						Default:  float64(2),
 						Editable: &editable,
 						DependsOn: &v1alpha1.FieldConfigurationDependsOn{
@@ -450,7 +450,7 @@ var _ = Describe("CatalogItem Service", func() {
 						Default:  float64(100),
 						Editable: &editable,
 						DependsOn: &v1alpha1.FieldConfigurationDependsOn{
-							Path: "spec.vcpu.count",
+							Path: "spec.fields.cpu.count",
 							AllowedValues: map[string][]any{
 								"2": {float64(100), float64(200)},
 							},
@@ -472,7 +472,7 @@ var _ = Describe("CatalogItem Service", func() {
 				DisplayName: "Valid DependsOn",
 				Spec: testutil.CatalogSpec("vm", []v1alpha1.FieldConfiguration{
 					{
-						Path:     "spec.vcpu.count",
+						Path:     "spec.fields.cpu.count",
 						Default:  float64(2),
 						Editable: &editable,
 					},
@@ -481,7 +481,7 @@ var _ = Describe("CatalogItem Service", func() {
 						Default:  float64(4),
 						Editable: &editable,
 						DependsOn: &v1alpha1.FieldConfigurationDependsOn{
-							Path: "spec.vcpu.count",
+							Path: "spec.fields.cpu.count",
 							AllowedValues: map[string][]any{
 								"2": {float64(4), float64(8)},
 								"4": {float64(8), float64(16)},
@@ -536,7 +536,7 @@ var _ = Describe("CatalogItem Service", func() {
 				ApiVersion:  "v1alpha1",
 				DisplayName: "No Cycle",
 				Spec: testutil.CatalogSpec("vm", []v1alpha1.FieldConfiguration{
-					{Path: "spec.vcpu.count", Default: float64(2), Editable: &editable},
+					{Path: "spec.fields.cpu.count", Default: float64(2), Editable: &editable},
 					{Path: "spec.memory.size_gb", Default: float64(4), Editable: &editable},
 				}),
 			})
@@ -544,7 +544,7 @@ var _ = Describe("CatalogItem Service", func() {
 
 			updateSpec := testutil.PtrCatalogSpec("vm", []v1alpha1.FieldConfiguration{
 				{
-					Path:     "spec.vcpu.count",
+					Path:     "spec.fields.cpu.count",
 					Default:  float64(2),
 					Editable: &editable,
 					DependsOn: &v1alpha1.FieldConfigurationDependsOn{
@@ -559,7 +559,7 @@ var _ = Describe("CatalogItem Service", func() {
 					Default:  float64(4),
 					Editable: &editable,
 					DependsOn: &v1alpha1.FieldConfigurationDependsOn{
-						Path: "spec.vcpu.count",
+						Path: "spec.fields.cpu.count",
 						AllowedValues: map[string][]any{
 							"2": {float64(4), float64(8)},
 						},
@@ -669,6 +669,39 @@ var _ = Describe("CatalogItem Service", func() {
 			Expect(err).To(HaveOccurred())
 			Expect(errors.Is(err, service.ErrCatalogItemFieldPathTaken)).To(BeTrue())
 			Expect(err.Error()).To(ContainSubstring("metadata.name"))
+			Expect(result).To(BeNil())
+		})
+
+		It("should reject CatalogItem fields that override DCM-owned VM bindings", func() {
+			for i, path := range []string{"spec.service_type", "spec.resource_type", "spec.type_ref"} {
+				id := fmt.Sprintf("vm-binding-override-%d", i)
+				_, err := svc.CatalogItem().Create(ctx, &service.CreateCatalogItemRequest{
+					ID:          &id,
+					ApiVersion:  "v1alpha1",
+					DisplayName: "VM binding override",
+					Spec: testutil.CatalogSpec("vm", []v1alpha1.FieldConfiguration{
+						{Path: path, Default: "caller-value"},
+					}),
+				})
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("DCM owns envelope field"))
+			}
+		})
+
+		It("should reject service_type field overrides for non-VM resources", func() {
+			id := "container-service-type-override"
+			result, err := svc.CatalogItem().Create(ctx, &service.CreateCatalogItemRequest{
+				ID:          &id,
+				ApiVersion:  "v1alpha1",
+				DisplayName: "Container service type override",
+				Spec: testutil.CatalogSpecContainer([]v1alpha1.FieldConfiguration{
+					{Path: "spec.service_type", Default: "vm"},
+				}),
+			})
+
+			Expect(err).To(HaveOccurred())
+			Expect(errors.Is(err, service.ErrCatalogItemSpecConflict)).To(BeTrue())
+			Expect(err.Error()).To(ContainSubstring("DCM owns envelope field"))
 			Expect(result).To(BeNil())
 		})
 
@@ -851,7 +884,7 @@ var _ = Describe("CatalogItem Service", func() {
 			_, err := svc.CatalogItem().Create(ctx, &service.CreateCatalogItemRequest{
 				ApiVersion:  "v1alpha1",
 				DisplayName: "Single-resource VM",
-				Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.vcpu", Default: 2}}),
+				Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.fields.cpu", Default: 2}}),
 			})
 			Expect(err).ToNot(HaveOccurred())
 			_, err = svc.CatalogItem().Create(ctx, &service.CreateCatalogItemRequest{
@@ -895,7 +928,7 @@ var _ = Describe("CatalogItem Service", func() {
 					ID:          &id,
 					ApiVersion:  "v1alpha1",
 					DisplayName: "To Delete",
-					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.vcpu", Default: 2}}),
+					Spec:        testutil.CatalogSpecVM([]v1alpha1.FieldConfiguration{{Path: "spec.fields.cpu", Default: 2}}),
 				})
 				Expect(err).ToNot(HaveOccurred())
 

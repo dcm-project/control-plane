@@ -13,6 +13,7 @@ import (
 	"github.com/dcm-project/control-plane/internal/placement/store"
 	"github.com/dcm-project/control-plane/internal/placement/store/model"
 	"github.com/dcm-project/control-plane/internal/placement/types"
+	"github.com/dcm-project/control-plane/internal/udlm/machinevm"
 	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -135,6 +136,23 @@ func singleResourceRun(catalogID string, spec map[string]any, resourceID *string
 	}
 }
 
+func validVMRequestSpec() map[string]any {
+	return map[string]any{
+		"service_type":  machinevm.ServiceTypeName,
+		"metadata":      map[string]any{"name": "test-vm"},
+		"resource_type": machinevm.ResourceType,
+		"type_ref":      machinevm.TypeRef,
+		"fields": map[string]any{
+			"cpu":      map[string]any{"count": float64(2)},
+			"memory":   map[string]any{"size": "4Gi"},
+			"guest_os": map[string]any{"type": "rhel-9"},
+			"disks": []any{
+				map[string]any{"name": "boot", "size": "50Gi"},
+			},
+		},
+	}
+}
+
 var _ = Describe("PlacementService", func() {
 	var (
 		db           *gorm.DB
@@ -209,6 +227,44 @@ var _ = Describe("PlacementService", func() {
 			Expect(*stored.ApprovalStatus).To(Equal("APPROVED"))
 			Expect(stored.AgentName).NotTo(BeNil())
 			Expect(*stored.AgentName).To(Equal("test-agent"))
+		})
+
+		It("rejects a policy-modified VM request before dispatch", func() {
+			mockPolicy.EvaluateFunc = func(_ context.Context, req policy.EvaluateRequest) (*policy.EvaluateResponse, error) {
+				modifiedSpec := make(map[string]any, len(req.Spec))
+				for name, value := range req.Spec {
+					modifiedSpec[name] = value
+				}
+				modifiedFields := make(map[string]any)
+				for name, value := range req.Spec["fields"].(map[string]any) {
+					modifiedFields[name] = value
+				}
+				modifiedFields["not_a_machine_vm_field"] = "unsupported"
+				modifiedSpec["fields"] = modifiedFields
+				return &policy.EvaluateResponse{
+					Status:        "MODIFIED",
+					SelectedAgent: "test-agent",
+					EvaluatedSpec: modifiedSpec,
+				}, nil
+			}
+
+			dispatchCalled := false
+			mockSPRM.CreateResourceFunc = func(_ context.Context, _ sprm.CreateResourceRequest) (*sprm.CreateResourceResponse, error) {
+				dispatchCalled = true
+				return nil, nil
+			}
+
+			result, err := placementSvc.CreateRun(ctx, singleResourceRun("vm-invalid-policy", validVMRequestSpec(), nil))
+
+			Expect(err).To(HaveOccurred())
+			var serviceError *service.ServiceError
+			Expect(errors.As(err, &serviceError)).To(BeTrue())
+			Expect(serviceError.Code).To(Equal(service.ErrCodeValidation))
+			Expect(result).To(BeNil())
+			Expect(dispatchCalled).To(BeFalse())
+			var stored int64
+			Expect(db.Model(&model.Resource{}).Count(&stored).Error).To(Succeed())
+			Expect(stored).To(BeZero())
 		})
 
 		It("rejects empty run_id", func() {
@@ -301,7 +357,7 @@ var _ = Describe("PlacementService", func() {
 
 			resource := &types.Resource{
 				CatalogItemInstanceId: "cat-avail-agents",
-				Spec:                  map[string]any{"service_type": "vm"},
+				Spec:                  validVMRequestSpec(),
 			}
 			_, err := placementSvc.CreateRun(ctx, singleResourceRun(resource.CatalogItemInstanceId, resource.Spec, nil))
 			Expect(err).NotTo(HaveOccurred())
@@ -619,7 +675,7 @@ var _ = Describe("PlacementService", func() {
 
 			resource := &types.Resource{
 				CatalogItemInstanceId: "cat-202",
-				Spec:                  map[string]any{"service_type": "vm"},
+				Spec:                  validVMRequestSpec(),
 			}
 
 			result, err := placementSvc.CreateRun(ctx, singleResourceRun(resource.CatalogItemInstanceId, resource.Spec, nil))
@@ -847,6 +903,73 @@ var _ = Describe("PlacementService", func() {
 			storedApp := getStoredResource(ctx, dataStore, appID)
 			Expect(storedApp.AgentName).NotTo(BeNil())
 			Expect(*storedApp.AgentName).To(Equal("progress-agent"))
+		})
+
+		It("fails and cleans up when policy makes a later VM request invalid", func() {
+			vmPolicyEvaluations := 0
+			vmCreateCalls := 0
+			deletedResourceIDs := make([]string, 0, 1)
+			mockPolicy.EvaluateFunc = func(_ context.Context, req policy.EvaluateRequest) (*policy.EvaluateResponse, error) {
+				evaluatedSpec := make(map[string]any, len(req.Spec))
+				for name, value := range req.Spec {
+					evaluatedSpec[name] = value
+				}
+				if serviceType, _ := req.Spec["service_type"].(string); serviceType == machinevm.ServiceTypeName {
+					vmPolicyEvaluations++
+					if vmPolicyEvaluations == 2 {
+						evaluatedSpec["type_ref"] = "unsupported"
+					}
+				}
+				return &policy.EvaluateResponse{
+					Status:        "APPROVED",
+					SelectedAgent: "progress-agent",
+					EvaluatedSpec: evaluatedSpec,
+				}, nil
+			}
+			mockSPRM.CreateResourceFunc = func(_ context.Context, req sprm.CreateResourceRequest) (*sprm.CreateResourceResponse, error) {
+				if serviceType, _ := req.Spec["service_type"].(string); serviceType == machinevm.ServiceTypeName {
+					vmCreateCalls++
+				}
+				return &sprm.CreateResourceResponse{ID: req.ID, Status: "provisioning"}, nil
+			}
+			mockSPRM.DeleteResourceFunc = func(_ context.Context, resourceID string) error {
+				deletedResourceIDs = append(deletedResourceIDs, resourceID)
+				return nil
+			}
+
+			req := &types.CreateRunRequest{
+				CatalogItemInstanceId: "catalog-invalid-vm-dag-policy",
+				RunId:                 uuid.New().String(),
+				Resources: []types.ResourceInput{
+					{Name: "dependency", Spec: map[string]any{"kind": "dependency"}},
+					{Name: "vm", Spec: validVMRequestSpec(), RequiresResources: []string{"dependency"}},
+				},
+			}
+			created, err := placementSvc.CreateRun(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(vmPolicyEvaluations).To(Equal(1))
+
+			var dependencyID, vmID string
+			for _, resource := range created.Resources {
+				switch resource.Name {
+				case "dependency":
+					dependencyID = *resource.Id
+				case "vm":
+					vmID = *resource.Id
+				}
+			}
+
+			err = placementSvc.OnResourceRunning(ctx, runningEvent(dependencyID))
+
+			Expect(err).To(HaveOccurred())
+			var serviceError *service.ServiceError
+			Expect(errors.As(err, &serviceError)).To(BeTrue())
+			Expect(serviceError.Code).To(Equal(service.ErrCodeValidation))
+			Expect(vmPolicyEvaluations).To(Equal(2))
+			Expect(vmCreateCalls).To(BeZero())
+			Expect(deletedResourceIDs).To(ContainElement(vmID))
+			Expect(getStoredResource(ctx, dataStore, vmID).Status).To(Equal(types.ResourceStatusDeleting))
+			Expect(getStoredResource(ctx, dataStore, dependencyID).Status).To(Equal(types.ResourceStatusPendingDeletion))
 		})
 
 		It("binds apply-time CEL from RUNNING dependency outputs before provisioning", func() {
@@ -1830,7 +1953,7 @@ var _ = Describe("PlacementService", func() {
 		It("re-evaluates with excluded agent, calls SPRM to reassign, and persists the new agent", func() {
 			resource := &types.Resource{
 				CatalogItemInstanceId: "cat-reeval-1",
-				Spec:                  map[string]any{"service_type": "vm"},
+				Spec:                  validVMRequestSpec(),
 			}
 			created, err := placementSvc.CreateRun(ctx, singleResourceRun(resource.CatalogItemInstanceId, resource.Spec, nil))
 			Expect(err).NotTo(HaveOccurred())
@@ -1875,7 +1998,7 @@ var _ = Describe("PlacementService", func() {
 		It("returns error when no viable agent remains", func() {
 			resource := &types.Resource{
 				CatalogItemInstanceId: "cat-no-agent",
-				Spec:                  map[string]any{"service_type": "vm"},
+				Spec:                  validVMRequestSpec(),
 			}
 
 			created, err := placementSvc.CreateRun(ctx, singleResourceRun(resource.CatalogItemInstanceId, resource.Spec, nil))
@@ -1897,7 +2020,7 @@ var _ = Describe("PlacementService", func() {
 		It("returns error and leaves the resource unchanged when SPRM reassignment fails", func() {
 			resource := &types.Resource{
 				CatalogItemInstanceId: "cat-reeval-fail",
-				Spec:                  map[string]any{"service_type": "vm"},
+				Spec:                  validVMRequestSpec(),
 			}
 			created, err := placementSvc.CreateRun(ctx, singleResourceRun(resource.CatalogItemInstanceId, resource.Spec, nil))
 			Expect(err).NotTo(HaveOccurred())
@@ -1929,7 +2052,7 @@ var _ = Describe("PlacementService", func() {
 		It("fails closed and does not re-evaluate policy when listing available agents errors", func() {
 			resource := &types.Resource{
 				CatalogItemInstanceId: "cat-reeval-agents-error",
-				Spec:                  map[string]any{"service_type": "vm"},
+				Spec:                  validVMRequestSpec(),
 			}
 			created, err := placementSvc.CreateRun(ctx, singleResourceRun(resource.CatalogItemInstanceId, resource.Spec, nil))
 			Expect(err).NotTo(HaveOccurred())
@@ -1971,7 +2094,7 @@ var _ = Describe("PlacementService", func() {
 			// right back to the failing agent.
 			resource := &types.Resource{
 				CatalogItemInstanceId: "cat-reeval-excluded",
-				Spec:                  map[string]any{"service_type": "vm"},
+				Spec:                  validVMRequestSpec(),
 			}
 			created, err := placementSvc.CreateRun(ctx, singleResourceRun(resource.CatalogItemInstanceId, resource.Spec, nil))
 			Expect(err).NotTo(HaveOccurred())
@@ -2004,7 +2127,7 @@ var _ = Describe("PlacementService", func() {
 		It("propagates a failure to persist the new agent_name instead of silently leaving it stale (R2 S3: finding #10)", func() {
 			resource := &types.Resource{
 				CatalogItemInstanceId: "cat-reeval-persist-fail",
-				Spec:                  map[string]any{"service_type": "vm"},
+				Spec:                  validVMRequestSpec(),
 			}
 			created, err := placementSvc.CreateRun(ctx, singleResourceRun(resource.CatalogItemInstanceId, resource.Spec, nil))
 			Expect(err).NotTo(HaveOccurred())
@@ -2057,7 +2180,7 @@ var _ = Describe("PlacementService", func() {
 
 		It("proactively reassigns a run-sibling stuck on the excluded agent", func() {
 			primaryID, siblingID := createSiblingRun("cat-reeval-sibling-pending",
-				map[string]any{"service_type": "vm"}, map[string]any{"service_type": "db"})
+				validVMRequestSpec(), map[string]any{"service_type": "db"})
 
 			var evaluatedSpecs []map[string]any
 			mockPolicy.EvaluateFunc = func(_ context.Context, req policy.EvaluateRequest) (*policy.EvaluateResponse, error) {
@@ -2092,7 +2215,7 @@ var _ = Describe("PlacementService", func() {
 
 		It("leaves a sibling untouched when it is not CAS-eligible for reassignment (provisioning/running/queued)", func() {
 			primaryID, siblingID := createSiblingRun("cat-reeval-sibling-ineligible",
-				map[string]any{"service_type": "vm"}, map[string]any{"service_type": "db"})
+				validVMRequestSpec(), map[string]any{"service_type": "db"})
 
 			mockPolicy.EvaluateFunc = func(_ context.Context, req policy.EvaluateRequest) (*policy.EvaluateResponse, error) {
 				return &policy.EvaluateResponse{Status: "APPROVED", SelectedAgent: "fallback-agent", EvaluatedSpec: req.Spec}, nil
@@ -2132,7 +2255,7 @@ var _ = Describe("PlacementService", func() {
 				CatalogItemInstanceId: "cat-reeval-sibling-mixed",
 				RunId:                 uuid.New().String(),
 				Resources: []types.ResourceInput{
-					{Name: "primary", Spec: map[string]any{"service_type": "vm"}},
+					{Name: "primary", Spec: validVMRequestSpec()},
 					{Name: "sibling-same-agent", Spec: map[string]any{"service_type": "db"}},
 					{Name: "sibling-other-agent", Spec: map[string]any{"service_type": "other"}},
 				},
@@ -2161,7 +2284,7 @@ var _ = Describe("PlacementService", func() {
 
 		It("still succeeds for the primary resource when a sibling's own re-evaluation fails (best-effort isolation)", func() {
 			primaryID, siblingID := createSiblingRun("cat-reeval-sibling-policy-fail",
-				map[string]any{"service_type": "vm"}, map[string]any{"service_type": "db"})
+				validVMRequestSpec(), map[string]any{"service_type": "db"})
 
 			mockPolicy.EvaluateFunc = func(_ context.Context, req policy.EvaluateRequest) (*policy.EvaluateResponse, error) {
 				if req.Spec["service_type"] == "db" {

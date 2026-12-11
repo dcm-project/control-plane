@@ -194,23 +194,48 @@ func createThreeAgentPolicy(agentA, agentB, agentC string) string {
 	return *resp.JSON201.Id
 }
 
-// createTestCatalogItem creates a single-resource catalog item for
-// serviceType with a single editable "vcpu.count" field, matching the
-// seeded "vm" service type schema.
+func vmCatalogFields(metadataName string, editableCPU bool) []catalogapi.FieldConfiguration {
+	return []catalogapi.FieldConfiguration{
+		{
+			Path:     "spec.metadata.name",
+			Editable: ptr(false),
+			Default:  metadataName,
+		},
+		{
+			Path:        "spec.fields.cpu.count",
+			DisplayName: ptr("vCPU Count"),
+			Editable:    ptr(editableCPU),
+			Default:     float64(2),
+			ValidationSchema: &map[string]any{
+				"type":    "number",
+				"minimum": float64(1),
+				"maximum": float64(16),
+			},
+		},
+		{
+			Path:     "spec.fields.memory.size",
+			Editable: ptr(false),
+			Default:  "4Gi",
+		},
+		{
+			Path:     "spec.fields.guest_os.type",
+			Editable: ptr(false),
+			Default:  "rhel-9",
+		},
+		{
+			Path:     "spec.fields.disks",
+			Editable: ptr(false),
+			Default: []any{
+				map[string]any{"name": "boot", "size": "10Gi"},
+			},
+		},
+	}
+}
+
+// createTestCatalogItem creates a VM catalog item using the pinned UDLM request fields.
 func createTestCatalogItem(serviceType string) string {
 	id := "sp-subsystem-ci-" + uuid.New().String()[:8]
-	editable := true
-	fields := []catalogapi.FieldConfiguration{{
-		Path:        "vcpu.count",
-		DisplayName: ptr("vCPU Count"),
-		Editable:    &editable,
-		Default:     float64(2),
-		ValidationSchema: &map[string]any{
-			"type":    "number",
-			"minimum": float64(1),
-			"maximum": float64(16),
-		},
-	}}
+	fields := vmCatalogFields("vm-"+id, true)
 
 	params := &catalogapi.CreateCatalogItemParams{Id: &id}
 	body := catalogapi.CatalogItem{
@@ -233,10 +258,9 @@ type siblingResource struct {
 
 // createSiblingCatalogItem builds a multi-resource CatalogItem, one entry
 // per siblingResource, with no RequiresResources (so every resource lands
-// at dag_level 0 and is provisioned concurrently, per assignDagLevels) and
-// no Fields (CatalogResource.Fields is optional - buildResourceSpecFromFields's
-// per-field defaulting loop is a no-op on an empty slice). Returns the
-// catalog item ID.
+// at dag_level 0 and is provisioned concurrently, per assignDagLevels). VM
+// siblings get fixed defaults required by the VM request contract; other
+// service types remain unconfigured. Returns the catalog item ID.
 func createSiblingCatalogItem(resources ...siblingResource) string {
 	// display_name is capped at 63 chars by the schema: keep both the ID
 	// and the prefix short enough that id's own length doesn't push the
@@ -244,10 +268,15 @@ func createSiblingCatalogItem(resources ...siblingResource) string {
 	id := "sp-subsystem-ci-sib-" + uuid.New().String()[:8]
 	apiResources := make([]catalogapi.CatalogResource, len(resources))
 	for i, r := range resources {
-		apiResources[i] = catalogapi.CatalogResource{
+		resource := catalogapi.CatalogResource{
 			Name:        r.Name,
 			ServiceType: r.ServiceType,
 		}
+		if r.ServiceType == "vm" {
+			fields := vmCatalogFields("vm-"+id+"-"+r.Name, false)
+			resource.Fields = &fields
+		}
+		apiResources[i] = resource
 	}
 
 	params := &catalogapi.CreateCatalogItemParams{Id: &id}

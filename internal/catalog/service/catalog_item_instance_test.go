@@ -20,6 +20,7 @@ import (
 	"github.com/dcm-project/control-plane/internal/catalog/store"
 	"github.com/dcm-project/control-plane/internal/catalog/store/model"
 	"github.com/dcm-project/control-plane/internal/catalog/testutil"
+	"github.com/dcm-project/control-plane/internal/udlm/machinevm"
 	"github.com/google/uuid"
 )
 
@@ -139,6 +140,23 @@ func ensureServiceTypeWithSpec(ctx context.Context, str store.Store, id, service
 	}
 }
 
+func validVMServiceTypeSpec() map[string]any {
+	return map[string]any{
+		"service_type":  machinevm.ServiceTypeName,
+		"metadata":      map[string]any{"name": "test-vm"},
+		"resource_type": machinevm.ResourceType,
+		"type_ref":      machinevm.TypeRef,
+		"fields": map[string]any{
+			"cpu":      map[string]any{"count": float64(2)},
+			"memory":   map[string]any{"size": "4Gi"},
+			"guest_os": map[string]any{"type": "rhel-9"},
+			"disks": []any{
+				map[string]any{"name": "boot", "size": "50Gi"},
+			},
+		},
+	}
+}
+
 func ensureMultiResourceCatalogItem(ctx context.Context, str store.Store, id string, resources []model.CatalogResource) {
 	ci := model.CatalogItem{
 		ID:          id,
@@ -180,10 +198,7 @@ var _ = Describe("CatalogItemInstance Service", func() {
 		svc, err = service.NewService(str, mockPM, config.DefaultSeedConfig(), slog.Default())
 		Expect(err).ToNot(HaveOccurred())
 		// Ensure prerequisites with specs
-		ensureServiceTypeWithSpec(ctx, str, "vm-st", "vm", map[string]any{
-			"vcpu":   map[string]any{"count": float64(2)},
-			"memory": map[string]any{"size_gb": float64(4)},
-		})
+		ensureServiceTypeWithSpec(ctx, str, "vm-st", "vm", validVMServiceTypeSpec())
 		ensureServiceTypeWithSpec(ctx, str, "container-st", "container", map[string]any{
 			"image":    "nginx",
 			"replicas": float64(1),
@@ -308,8 +323,9 @@ var _ = Describe("CatalogItemInstance Service", func() {
 		Context("with spec validation", func() {
 			It("should apply user_values for editable fields", func() {
 				ensureCatalogItemWithFields(ctx, str, "vm-with-fields", "vm", []model.FieldConfiguration{
-					{Path: "spec.vcpu.count", Default: float64(2), Editable: true},
-					{Path: "spec.memory.size_gb", Default: float64(4), Editable: false},
+					{Path: "spec.fields.cpu.count", Default: float64(2), Editable: true},
+					{Path: "spec.fields.memory.size", Default: "4Gi", Editable: false},
+					{Path: "spec.fields.authorized_keys", Default: []any{map[string]any{"public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKey"}}, Editable: false},
 				})
 
 				req := &service.CreateCatalogItemInstanceRequest{
@@ -318,7 +334,7 @@ var _ = Describe("CatalogItemInstance Service", func() {
 					Spec: v1alpha1.CatalogItemInstanceSpec{
 						CatalogItemId: "vm-with-fields",
 						UserValues: []v1alpha1.UserValue{
-							{Resource: testutil.DefaultResourceName, Path: "spec.vcpu.count", Value: float64(8)},
+							{Resource: testutil.DefaultResourceName, Path: "spec.fields.cpu.count", Value: float64(8)},
 						},
 					},
 				}
@@ -326,11 +342,105 @@ var _ = Describe("CatalogItemInstance Service", func() {
 				result, err := svc.CatalogItemInstance().Create(ctx, req)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(result).ToNot(BeNil())
+				Expect(mockPM.lastCreateReq).ToNot(BeNil())
+				resolvedSpec := mockPM.lastCreateReq.Resources[0].Spec
+				Expect(resolvedSpec["service_type"]).To(Equal("vm"))
+				Expect(resolvedSpec["resource_type"]).To(Equal(machinevm.ResourceType))
+				Expect(resolvedSpec["type_ref"]).To(Equal(machinevm.TypeRef))
+				resolvedFields := resolvedSpec["fields"].(map[string]any)
+				Expect(resolvedFields["cpu"].(map[string]any)["count"]).To(BeNumerically("==", 8))
+				Expect(resolvedFields).To(HaveKey("authorized_keys"))
+			})
+
+			It("should reject UDLM-invalid fields before calling Placement", func() {
+				ensureCatalogItemWithFields(ctx, str, "vm-invalid-udlm", "vm", []model.FieldConfiguration{
+					{Path: "spec.fields.unknown", Default: "not-in-machine-vm", Editable: false},
+				})
+
+				req := &service.CreateCatalogItemInstanceRequest{
+					ApiVersion:  "v1alpha1",
+					DisplayName: "Invalid UDLM VM",
+					Spec: v1alpha1.CatalogItemInstanceSpec{
+						CatalogItemId: "vm-invalid-udlm",
+						UserValues:    []v1alpha1.UserValue{},
+					},
+				}
+
+				_, err := svc.CatalogItemInstance().Create(ctx, req)
+				Expect(errors.Is(err, service.ErrUserValueValidationFailed)).To(BeTrue())
+				Expect(err.Error()).To(ContainSubstring("UDLM Machine.VM"))
+				Expect(mockPM.createCalls).To(Equal(0))
+			})
+
+			It("should reject the legacy vcpu field before calling Placement", func() {
+				ensureCatalogItemWithFields(ctx, str, "vm-legacy-fields", "vm", []model.FieldConfiguration{
+					{Path: "spec.vcpu.count", Default: float64(2), Editable: false},
+				})
+
+				req := &service.CreateCatalogItemInstanceRequest{
+					ApiVersion:  "v1alpha1",
+					DisplayName: "Legacy VM fields",
+					Spec: v1alpha1.CatalogItemInstanceSpec{
+						CatalogItemId: "vm-legacy-fields",
+						UserValues:    []v1alpha1.UserValue{},
+					},
+				}
+
+				_, err := svc.CatalogItemInstance().Create(ctx, req)
+				Expect(errors.Is(err, service.ErrUserValueValidationFailed)).To(BeTrue())
+				Expect(err.Error()).To(ContainSubstring("unsupported DCM vm request field \"vcpu\""))
+				Expect(mockPM.createCalls).To(Equal(0))
+			})
+
+			It("should reject unsupported authorized_keys forms before calling Placement", func() {
+				unsupportedKeys := []struct {
+					name  string
+					value any
+					cause string
+				}{
+					{
+						name:  "credential reference",
+						value: []any{map[string]any{"credential_ref": "cexample/credentials/vm-login"}},
+						cause: "credential_ref is not supported in v1",
+					},
+					{
+						name: "multiple keys",
+						value: []any{
+							map[string]any{"public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKey"},
+							map[string]any{"public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAnotherKey"},
+						},
+						cause: "at most one inline public key",
+					},
+					{
+						name:  "private key field",
+						value: []any{map[string]any{"private_key": "not-accepted"}},
+						cause: "UDLM Machine.VM",
+					},
+				}
+
+				for i, test := range unsupportedKeys {
+					catalogItemID := fmt.Sprintf("vm-unsupported-keys-%d", i)
+					ensureCatalogItemWithFields(ctx, str, catalogItemID, "vm", []model.FieldConfiguration{
+						{Path: "spec.fields.authorized_keys", Default: test.value, Editable: false},
+					})
+					req := &service.CreateCatalogItemInstanceRequest{
+						ApiVersion:  "v1alpha1",
+						DisplayName: test.name,
+						Spec: v1alpha1.CatalogItemInstanceSpec{
+							CatalogItemId: catalogItemID,
+							UserValues:    []v1alpha1.UserValue{},
+						},
+					}
+					_, err := svc.CatalogItemInstance().Create(ctx, req)
+					Expect(errors.Is(err, service.ErrUserValueValidationFailed)).To(BeTrue())
+					Expect(err.Error()).To(ContainSubstring(test.cause))
+				}
+				Expect(mockPM.createCalls).To(Equal(0))
 			})
 
 			It("should reject user_value for non-existent field path", func() {
 				ensureCatalogItemWithFields(ctx, str, "vm-no-disk", "vm", []model.FieldConfiguration{
-					{Path: "spec.vcpu.count", Default: float64(2), Editable: true},
+					{Path: "spec.fields.cpu.count", Default: float64(2), Editable: true},
 				})
 
 				req := &service.CreateCatalogItemInstanceRequest{
@@ -339,7 +449,7 @@ var _ = Describe("CatalogItemInstance Service", func() {
 					Spec: v1alpha1.CatalogItemInstanceSpec{
 						CatalogItemId: "vm-no-disk",
 						UserValues: []v1alpha1.UserValue{
-							{Resource: testutil.DefaultResourceName, Path: "spec.disk.size", Value: float64(100)},
+							{Resource: testutil.DefaultResourceName, Path: "spec.fields.unknown", Value: float64(100)},
 						},
 					},
 				}
@@ -354,7 +464,7 @@ var _ = Describe("CatalogItemInstance Service", func() {
 
 			It("should reject user_value for non-editable field", func() {
 				ensureCatalogItemWithFields(ctx, str, "vm-immutable", "vm", []model.FieldConfiguration{
-					{Path: "spec.memory.size_gb", Default: float64(4), Editable: false},
+					{Path: "spec.fields.memory.size", Default: "4Gi", Editable: false},
 				})
 
 				req := &service.CreateCatalogItemInstanceRequest{
@@ -363,7 +473,7 @@ var _ = Describe("CatalogItemInstance Service", func() {
 					Spec: v1alpha1.CatalogItemInstanceSpec{
 						CatalogItemId: "vm-immutable",
 						UserValues: []v1alpha1.UserValue{
-							{Resource: testutil.DefaultResourceName, Path: "spec.memory.size_gb", Value: float64(16)},
+							{Resource: testutil.DefaultResourceName, Path: "spec.fields.memory.size", Value: "16Gi"},
 						},
 					},
 				}
@@ -379,11 +489,11 @@ var _ = Describe("CatalogItemInstance Service", func() {
 			It("should reject user_value that fails validation_schema", func() {
 				ensureCatalogItemWithFields(ctx, str, "vm-validated", "vm", []model.FieldConfiguration{
 					{
-						Path:     "spec.vcpu.count",
+						Path:     "spec.fields.cpu.count",
 						Default:  float64(2),
 						Editable: true,
 						ValidationSchema: map[string]any{
-							"type":    "number",
+							"type":    "integer",
 							"minimum": float64(1),
 							"maximum": float64(16),
 						},
@@ -396,7 +506,7 @@ var _ = Describe("CatalogItemInstance Service", func() {
 					Spec: v1alpha1.CatalogItemInstanceSpec{
 						CatalogItemId: "vm-validated",
 						UserValues: []v1alpha1.UserValue{
-							{Resource: testutil.DefaultResourceName, Path: "spec.vcpu.count", Value: float64(32)},
+							{Resource: testutil.DefaultResourceName, Path: "spec.fields.cpu.count", Value: float64(32)},
 						},
 					},
 				}
@@ -412,11 +522,11 @@ var _ = Describe("CatalogItemInstance Service", func() {
 			It("should accept user_value that passes validation_schema", func() {
 				ensureCatalogItemWithFields(ctx, str, "vm-valid-schema", "vm", []model.FieldConfiguration{
 					{
-						Path:     "spec.vcpu.count",
+						Path:     "spec.fields.cpu.count",
 						Default:  float64(2),
 						Editable: true,
 						ValidationSchema: map[string]any{
-							"type":    "number",
+							"type":    "integer",
 							"minimum": float64(1),
 							"maximum": float64(16),
 						},
@@ -429,7 +539,7 @@ var _ = Describe("CatalogItemInstance Service", func() {
 					Spec: v1alpha1.CatalogItemInstanceSpec{
 						CatalogItemId: "vm-valid-schema",
 						UserValues: []v1alpha1.UserValue{
-							{Resource: testutil.DefaultResourceName, Path: "spec.vcpu.count", Value: float64(8)},
+							{Resource: testutil.DefaultResourceName, Path: "spec.fields.cpu.count", Value: float64(8)},
 						},
 					},
 				}
@@ -441,8 +551,8 @@ var _ = Describe("CatalogItemInstance Service", func() {
 
 			It("should succeed with defaults only (no user_values)", func() {
 				ensureCatalogItemWithFields(ctx, str, "vm-defaults-only", "vm", []model.FieldConfiguration{
-					{Path: "spec.vcpu.count", Default: float64(2), Editable: true},
-					{Path: "spec.memory.size_gb", Default: float64(4), Editable: false},
+					{Path: "spec.fields.cpu.count", Default: float64(2), Editable: true},
+					{Path: "spec.fields.memory.size", Default: "4Gi", Editable: false},
 				})
 
 				req := &service.CreateCatalogItemInstanceRequest{
@@ -833,10 +943,7 @@ var _ = Describe("CatalogItemInstance Service with Placement Manager", func() {
 		svc, err = service.NewService(str, mockPM, config.DefaultSeedConfig(), slog.Default())
 		Expect(err).ToNot(HaveOccurred())
 		// Ensure prerequisites
-		ensureServiceTypeWithSpec(ctx, str, "vm-st", "vm", map[string]any{
-			"vcpu":   map[string]any{"count": float64(2)},
-			"memory": map[string]any{"size_gb": float64(4)},
-		})
+		ensureServiceTypeWithSpec(ctx, str, "vm-st", "vm", validVMServiceTypeSpec())
 		ensureCatalogItem(ctx, str, "small-vm", "vm")
 	})
 

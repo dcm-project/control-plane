@@ -31,10 +31,16 @@ generate-catalog-client:
 
 generate-catalog-api: generate-catalog-types generate-catalog-spec generate-catalog-server generate-catalog-client generate-catalog-service-types
 
-check-catalog-aep:
+check-catalog-aep: check-udlm-vm-openapi
 	spectral lint --fail-severity=warn ./$(CATALOG_API)/openapi.yaml
 
-generate-catalog-service-types:
+generate-udlm-vm-openapi:
+	python3 internal/udlm/machinevm/generate_openapi.py
+
+check-udlm-vm-openapi:
+	python3 internal/udlm/machinevm/generate_openapi.py --check
+
+generate-catalog-service-types: generate-udlm-vm-openapi
 	@echo "Generating common types..."
 	go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen \
 		--config=$(CATALOG_API)/servicetypes/types.gen.cfg \
@@ -43,7 +49,7 @@ generate-catalog-service-types:
 	@echo "Generating VM types..."
 	go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen \
 		--config=$(CATALOG_API)/servicetypes/vm/spec.gen.cfg \
-		--import-mapping=../common.yaml:$(CATALOG_SERVICETYPES_MODULE) \
+		--import-mapping=../common.yaml:$(CATALOG_SERVICETYPES_MODULE),udlm/machine-vm-fields.openapi.json:$(CATALOG_SERVICETYPES_MODULE)/vm/udlm \
 		-o $(CATALOG_API)/servicetypes/vm/types.gen.go \
 		$(CATALOG_API)/servicetypes/vm/spec.yaml
 	@echo "Generating Container types..."
@@ -97,5 +103,6 @@ catalog-subsystem-test:
 
 .PHONY: generate-catalog-types generate-catalog-spec \
 	generate-catalog-server generate-catalog-client generate-catalog-api check-catalog-aep \
+	generate-udlm-vm-openapi check-udlm-vm-openapi \
 	generate-catalog-service-types test-catalog catalog-subsystem-test-up catalog-subsystem-test-down \
 	catalog-subsystem-test

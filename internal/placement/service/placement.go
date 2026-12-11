@@ -16,6 +16,7 @@ import (
 	"github.com/dcm-project/control-plane/internal/placement/store"
 	"github.com/dcm-project/control-plane/internal/placement/store/model"
 	"github.com/dcm-project/control-plane/internal/placement/types"
+	"github.com/dcm-project/control-plane/internal/udlm/machinevm"
 	"github.com/google/uuid"
 )
 
@@ -96,6 +97,13 @@ func (s *PlacementService) CreateRun(ctx context.Context, req *types.CreateRunRe
 		evaluated, err := s.evaluateResourcePolicy(ctx, resourceID, resource.Spec, availableAgents)
 		if err != nil {
 			return nil, err
+		}
+		originalServiceType, _ := resource.Spec["service_type"].(string)
+		evaluatedServiceType, _ := evaluated.EvaluatedSpec["service_type"].(string)
+		if originalServiceType == machinevm.ServiceTypeName || evaluatedServiceType == machinevm.ServiceTypeName {
+			if err := machinevm.ValidateDCMSpec(evaluated.EvaluatedSpec); err != nil {
+				return nil, NewValidationError(fmt.Sprintf("policy produced an invalid UDLM vm request: %v", err))
+			}
 		}
 
 		prepared = append(prepared, preparedResource{
