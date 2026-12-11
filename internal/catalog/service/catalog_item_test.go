@@ -688,6 +688,23 @@ var _ = Describe("CatalogItem Service", func() {
 			}
 		})
 
+		It("should reject service_type field overrides for non-VM resources", func() {
+			id := "container-service-type-override"
+			result, err := svc.CatalogItem().Create(ctx, &service.CreateCatalogItemRequest{
+				ID:          &id,
+				ApiVersion:  "v1alpha1",
+				DisplayName: "Container service type override",
+				Spec: testutil.CatalogSpecContainer([]v1alpha1.FieldConfiguration{
+					{Path: "spec.service_type", Default: "vm"},
+				}),
+			})
+
+			Expect(err).To(HaveOccurred())
+			Expect(errors.Is(err, service.ErrCatalogItemSpecConflict)).To(BeTrue())
+			Expect(err.Error()).To(ContainSubstring("DCM owns envelope field"))
+			Expect(result).To(BeNil())
+		})
+
 		It("should reject unknown requires_resources reference", func() {
 			requiresMissing := []string{"missing"}
 			spec := v1alpha1.CatalogItemSpec{

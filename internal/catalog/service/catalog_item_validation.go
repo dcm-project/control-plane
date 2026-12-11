@@ -45,6 +45,8 @@ func validateCatalogResources(ctx context.Context, store store.Store, resources 
 			return ErrServiceTypeNotFound
 		}
 		for _, field := range r.Fields {
+			// DCM derives service_type from the CatalogResource for every service.
+			// A field override could make the spec contradict the selected type.
 			if machinevm.IsReservedFieldPath(field.Path) &&
 				(r.ServiceType == machinevm.ServiceTypeName || !machinevm.IsVMEnvelopeField(field.Path)) {
 				return fmt.Errorf("%w: DCM owns envelope field %q", ErrCatalogItemSpecConflict, field.Path)
