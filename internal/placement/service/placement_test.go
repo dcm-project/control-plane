@@ -905,6 +905,73 @@ var _ = Describe("PlacementService", func() {
 			Expect(*storedApp.AgentName).To(Equal("progress-agent"))
 		})
 
+		It("fails and cleans up when policy makes a later VM request invalid", func() {
+			vmPolicyEvaluations := 0
+			vmCreateCalls := 0
+			deletedResourceIDs := make([]string, 0, 1)
+			mockPolicy.EvaluateFunc = func(_ context.Context, req policy.EvaluateRequest) (*policy.EvaluateResponse, error) {
+				evaluatedSpec := make(map[string]any, len(req.Spec))
+				for name, value := range req.Spec {
+					evaluatedSpec[name] = value
+				}
+				if serviceType, _ := req.Spec["service_type"].(string); serviceType == machinevm.ServiceTypeName {
+					vmPolicyEvaluations++
+					if vmPolicyEvaluations == 2 {
+						evaluatedSpec["type_ref"] = "unsupported"
+					}
+				}
+				return &policy.EvaluateResponse{
+					Status:        "APPROVED",
+					SelectedAgent: "progress-agent",
+					EvaluatedSpec: evaluatedSpec,
+				}, nil
+			}
+			mockSPRM.CreateResourceFunc = func(_ context.Context, req sprm.CreateResourceRequest) (*sprm.CreateResourceResponse, error) {
+				if serviceType, _ := req.Spec["service_type"].(string); serviceType == machinevm.ServiceTypeName {
+					vmCreateCalls++
+				}
+				return &sprm.CreateResourceResponse{ID: req.ID, Status: "provisioning"}, nil
+			}
+			mockSPRM.DeleteResourceFunc = func(_ context.Context, resourceID string) error {
+				deletedResourceIDs = append(deletedResourceIDs, resourceID)
+				return nil
+			}
+
+			req := &types.CreateRunRequest{
+				CatalogItemInstanceId: "catalog-invalid-vm-dag-policy",
+				RunId:                 uuid.New().String(),
+				Resources: []types.ResourceInput{
+					{Name: "dependency", Spec: map[string]any{"kind": "dependency"}},
+					{Name: "vm", Spec: validVMRequestSpec(), RequiresResources: []string{"dependency"}},
+				},
+			}
+			created, err := placementSvc.CreateRun(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(vmPolicyEvaluations).To(Equal(1))
+
+			var dependencyID, vmID string
+			for _, resource := range created.Resources {
+				switch resource.Name {
+				case "dependency":
+					dependencyID = *resource.Id
+				case "vm":
+					vmID = *resource.Id
+				}
+			}
+
+			err = placementSvc.OnResourceRunning(ctx, runningEvent(dependencyID))
+
+			Expect(err).To(HaveOccurred())
+			var serviceError *service.ServiceError
+			Expect(errors.As(err, &serviceError)).To(BeTrue())
+			Expect(serviceError.Code).To(Equal(service.ErrCodeValidation))
+			Expect(vmPolicyEvaluations).To(Equal(2))
+			Expect(vmCreateCalls).To(BeZero())
+			Expect(deletedResourceIDs).To(ContainElement(vmID))
+			Expect(getStoredResource(ctx, dataStore, vmID).Status).To(Equal(types.ResourceStatusDeleting))
+			Expect(getStoredResource(ctx, dataStore, dependencyID).Status).To(Equal(types.ResourceStatusPendingDeletion))
+		})
+
 		It("binds apply-time CEL from RUNNING dependency outputs before provisioning", func() {
 			var appCreateSpec map[string]any
 			mockSPRM.GetOutputSpecFunc = func(_ context.Context, _ string) (*sprm.GetOutputSpecResponse, error) {

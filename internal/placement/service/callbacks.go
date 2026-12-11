@@ -11,6 +11,7 @@ import (
 	"github.com/dcm-project/control-plane/internal/placement/sprm"
 	"github.com/dcm-project/control-plane/internal/placement/store"
 	"github.com/dcm-project/control-plane/internal/placement/types"
+	"github.com/dcm-project/control-plane/internal/udlm/machinevm"
 )
 
 // OnResourceRunning progresses create orchestration for a run after a resource
@@ -140,6 +141,21 @@ func (s *PlacementService) OnResourceRunning(ctx context.Context, event types.Re
 				logClaimRollbackFailure(log, "provisioning", r.ID, rbErr)
 			}
 			return err
+		}
+		originalServiceType, _ := boundSpec["service_type"].(string)
+		evaluatedServiceType, _ := evaluated.EvaluatedSpec["service_type"].(string)
+		if originalServiceType == machinevm.ServiceTypeName ||
+			evaluatedServiceType == machinevm.ServiceTypeName {
+			if err := machinevm.ValidateDCMSpec(evaluated.EvaluatedSpec); err != nil {
+				validationErr := NewValidationError(fmt.Sprintf(
+					"resolved UDLM VM request is invalid after DCM filled in dependency values and applied policy: %v",
+					err,
+				))
+				if failErr := s.OnResourceFailed(ctx, r.ID); failErr != nil {
+					return failErr
+				}
+				return validationErr
+			}
 		}
 		if err := s.store.Resource().UpdatePlacementDecision(ctx, r.ID, evaluated.SelectedAgent, evaluated.Status); err != nil {
 			if rbErr := releaseProvisioningClaim(ctx, s.store.Resource(), r.ID); rbErr != nil {
